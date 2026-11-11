@@ -1,0 +1,57 @@
+version: '3.9'
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: automechanix-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - automechanix-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: automechanix-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - MONGODB_URI=mongodb://mongo:27017/automechanix
+      - JWT_SECRET=automechanix_super_secret_jwt_key_2026
+      - NODE_ENV=production
+    depends_on:
+      - mongo
+    networks:
+      - automechanix-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:5000/api
+    container_name: automechanix-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:5000/api
+      - BACKEND_INTERNAL_URL=http://backend:5000
+      - NODE_ENV=production
+    depends_on:
+      - backend
+    networks:
+      - automechanix-net
+
+networks:
+  automechanix-net:
+    driver: bridge
+
+volumes:
+  mongo_data:
