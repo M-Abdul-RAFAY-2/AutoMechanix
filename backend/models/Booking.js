@@ -1,9 +1,8 @@
 const mongoose = require('mongoose');
 
 /**
- * Booking Schema
- * Connects Customers (Role B) with Business Owners / Workshops (Role A)
- * for scheduled vehicle service appointments and replacement parts orders.
+ * Booking Schema (Repair Work Orders & Fleet Maintenance Orders)
+ * Connects Customers (or internal Rental Fleet Vehicles) with Workshops.
  */
 const bookingSchema = new mongoose.Schema(
   {
@@ -17,31 +16,15 @@ const bookingSchema = new mongoose.Schema(
       ref: 'User',
       required: [true, 'Customer reference is required'],
     },
-    customerName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    customerEmail: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    customerPhone: {
-      type: String,
-      trim: true,
-      default: '',
-    },
+    customerName: { type: String, required: true, trim: true },
+    customerEmail: { type: String, required: true, trim: true },
+    customerPhone: { type: String, trim: true, default: '' },
     workshop: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: [true, 'Workshop reference is required'],
     },
-    workshopName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
+    workshopName: { type: String, required: true, trim: true },
     serviceItem: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ServiceItem',
@@ -59,7 +42,6 @@ const bookingSchema = new mongoose.Schema(
         quantity: { type: Number, default: 1, min: 1 },
       },
     ],
-    // Format: YYYY-MM-DD for accurate day-level dashboard aggregation
     scheduledDate: {
       type: String,
       required: [true, 'Scheduled date (YYYY-MM-DD) is required'],
@@ -73,6 +55,8 @@ const bookingSchema = new mongoose.Schema(
       model: { type: String, required: true, default: 'Camry' },
       year: { type: Number, default: 2022 },
       licensePlate: { type: String, default: '' },
+      vin: { type: String, default: '' },
+      odometer: { type: Number, default: 0 },
       notes: { type: String, default: '' },
     },
     totalPrice: {
@@ -85,14 +69,42 @@ const bookingSchema = new mongoose.Schema(
       enum: ['pending', 'confirmed', 'in_progress', 'completed', 'cancelled'],
       default: 'confirmed',
     },
-    bayAssigned: {
+    priority: {
       type: String,
-      default: 'Bay 1',
+      enum: ['normal', 'urgent', 'fleet_turnaround'],
+      default: 'normal',
     },
-    mechanicNotes: {
+    bayAssigned: { type: String, default: 'Bay 1' },
+    assignedTechnician: { type: String, default: 'Master Tech' },
+    mechanicNotes: { type: String, default: '' },
+    paymentStatus: {
       type: String,
-      default: '',
+      enum: ['unpaid', 'paid'],
+      default: 'unpaid',
     },
+    isFleetMaintenance: { type: Boolean, default: false },
+    fleetVehicleId: { type: String, default: '' },
+    needsLoanerCar: { type: Boolean, default: false },
+    linkedRentalId: { type: String, default: '' },
+    diagnosticChecklist: [
+      {
+        area: { type: String },
+        status: { type: String, enum: ['pass', 'attention', 'fail'], default: 'pass' },
+        notes: { type: String, default: '' },
+      },
+    ],
+    additionalWorkEstimate: {
+      description: { type: String, default: '' },
+      amount: { type: Number, default: 0 },
+      status: {
+        type: String,
+        enum: ['none', 'pending_approval', 'approved', 'declined'],
+        default: 'none',
+      },
+      requestedAt: { type: String, default: '' },
+      respondedAt: { type: String, default: '' },
+    },
+    reviewed: { type: Boolean, default: false },
   },
   {
     timestamps: true,

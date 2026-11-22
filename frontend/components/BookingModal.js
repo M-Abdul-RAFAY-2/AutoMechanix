@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   X,
-  Calendar,
   Clock,
   Car,
   Wrench,
@@ -10,15 +9,17 @@ import {
   MapPin,
   AlertCircle,
   Check,
+  Sparkles,
+  KeyRound,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
 
-const getTodayStr = () => {
+const getDateOffsetStr = (days = 0) => {
   const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
 };
 
 export default function BookingModal({
@@ -27,17 +28,15 @@ export default function BookingModal({
   workshops = [],
   initialWorkshopId,
   initialServiceItem,
+  initialVehicle,
   currentUser,
   onBookingConfirmed,
 }) {
   const [selectedWorkshopId, setSelectedWorkshopId] = useState('');
   const [selectedItemIds, setSelectedItemIds] = useState([]);
-  const [scheduledDate, setScheduledDate] = useState(getTodayStr());
+  const [scheduledDate, setScheduledDate] = useState(getDateOffsetStr(0));
   const [timeSlot, setTimeSlot] = useState('09:00 AM');
-  const [availability, setAvailability] = useState({
-    slots: [],
-    loading: false,
-  });
+  const [availability, setAvailability] = useState({ slots: [], loading: false });
 
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
@@ -45,17 +44,27 @@ export default function BookingModal({
   const [vehicleMake, setVehicleMake] = useState('Honda');
   const [vehicleModel, setVehicleModel] = useState('Civic Touring');
   const [vehicleYear, setVehicleYear] = useState(2023);
-  const [licensePlate, setLicensePlate] = useState('NY-KXZ-4821');
+  const [licensePlate, setLicensePlate] = useState('');
+  const [odometer, setOdometer] = useState('');
   const [notes, setNotes] = useState('');
+
+  // Courtesy Loaner Rental Add-on
+  const [needsLoanerCar, setNeedsLoanerCar] = useState(false);
+  const [loanerVehicleId, setLoanerVehicleId] = useState('');
+  const [loanerReturnDate, setLoanerReturnDate] = useState(getDateOffsetStr(1));
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [confirmedReceipt, setConfirmedReceipt] = useState(null);
+  const [confirmedData, setConfirmedData] = useState(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    setConfirmedReceipt(null);
+    setConfirmedData(null);
     setErrorMsg('');
+    setNeedsLoanerCar(false);
+    setLoanerVehicleId('');
+    setScheduledDate(getDateOffsetStr(0));
+    setLoanerReturnDate(getDateOffsetStr(1));
 
     const targetWId =
       initialServiceItem?.workshop ||
@@ -79,14 +88,19 @@ export default function BookingModal({
       setCustomerName(currentUser.name || '');
       setCustomerEmail(currentUser.email || '');
       setCustomerPhone(currentUser.phone || '');
-      if (currentUser.vehicleInfo?.make) {
-        setVehicleMake(currentUser.vehicleInfo.make);
-        setVehicleModel(currentUser.vehicleInfo.model || '');
-        setVehicleYear(currentUser.vehicleInfo.year || 2023);
-        setLicensePlate(currentUser.vehicleInfo.licensePlate || '');
+      const defaultCar =
+        initialVehicle ||
+        currentUser.savedVehicles?.[0] ||
+        currentUser.vehicleInfo;
+      if (defaultCar?.make) {
+        setVehicleMake(defaultCar.make);
+        setVehicleModel(defaultCar.model || '');
+        setVehicleYear(defaultCar.year || 2023);
+        setLicensePlate(defaultCar.licensePlate || '');
+        setOdometer(defaultCar.mileage ? String(defaultCar.mileage) : '');
       }
     }
-  }, [isOpen, initialWorkshopId, initialServiceItem, currentUser, workshops]);
+  }, [isOpen, initialWorkshopId, initialServiceItem, initialVehicle, currentUser, workshops]);
 
   useEffect(() => {
     if (!isOpen || !selectedWorkshopId || !scheduledDate) return;
@@ -101,9 +115,7 @@ export default function BookingModal({
         const slots = data.slots || [];
         setAvailability({ slots, loading: false });
         const firstOpen = slots.find((s) => s.available);
-        if (firstOpen) {
-          setTimeSlot(firstOpen.timeSlot);
-        }
+        if (firstOpen) setTimeSlot(firstOpen.timeSlot);
       } catch {
         if (!active) return;
         setAvailability({
@@ -116,7 +128,7 @@ export default function BookingModal({
             '02:30 PM',
             '04:00 PM',
             '05:00 PM',
-          ].map((s) => ({ timeSlot: s, available: true })),
+          ].map((s) => ({ timeSlot: s, available: true, remainingBays: 4 })),
           loading: false,
         });
       }
@@ -133,30 +145,48 @@ export default function BookingModal({
     (w) => String(w._id) === String(selectedWorkshopId)
   );
   const workshopCatalog = activeWorkshop?.catalog || [];
+  const availableLoaners = (activeWorkshop?.fleet || []).filter(
+    (v) => v.status === 'available'
+  );
+  const savedVehicles = currentUser?.savedVehicles || [];
 
   const toggleItemSelection = (itemId) => {
     const strId = String(itemId);
     setSelectedItemIds((prev) =>
-      prev.includes(strId)
-        ? prev.filter((id) => id !== strId)
-        : [...prev, strId]
+      prev.includes(strId) ? prev.filter((id) => id !== strId) : [...prev, strId]
     );
   };
 
   const selectedItems = workshopCatalog.filter((item) =>
     selectedItemIds.includes(String(item._id))
   );
-  const totalAmount = selectedItems.reduce(
+  const repairTotal = selectedItems.reduce(
     (sum, item) => sum + Number(item.price || 0),
     0
   );
+
+  const selectedLoaner = availableLoaners.find(
+    (v) => String(v._id) === String(loanerVehicleId)
+  );
+  const loanerDays = Math.max(
+    1,
+    Math.round(
+      (new Date(`${loanerReturnDate}T12:00:00`).getTime() -
+        new Date(`${scheduledDate}T12:00:00`).getTime()) /
+        (1000 * 60 * 60 * 24)
+    ) || 1
+  );
+  const loanerTotal =
+    needsLoanerCar && selectedLoaner
+      ? Math.max(0, (Number(selectedLoaner.dailyRate) - 20) * loanerDays)
+      : 0;
 
   const handleConfirmBooking = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
     if (selectedItemIds.length === 0) {
-      setErrorMsg('Please select at least one service or replacement part.');
+      setErrorMsg('Please select at least one repair service or replacement part.');
       return;
     }
 
@@ -179,15 +209,18 @@ export default function BookingModal({
             model: vehicleModel,
             year: Number(vehicleYear),
             licensePlate,
+            odometer: Number(odometer) || 0,
             notes,
           },
+          needsLoanerCar,
+          loanerVehicleId: needsLoanerCar ? loanerVehicleId : '',
+          loanerReturnDate,
+          driverLicenseNumber: currentUser?.driverLicense?.number || '',
         }),
       });
 
-      setConfirmedReceipt(response.booking);
-      if (onBookingConfirmed) {
-        onBookingConfirmed(response.booking);
-      }
+      setConfirmedData(response);
+      if (onBookingConfirmed) onBookingConfirmed(response.booking);
     } catch (err) {
       setErrorMsg(err.message || 'Unable to confirm booking.');
     } finally {
@@ -196,76 +229,98 @@ export default function BookingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/40 backdrop-blur-[2px] p-4 overflow-y-auto">
-      <div className="relative w-full max-w-xl bg-white border border-zinc-200 rounded-xl shadow-floating overflow-hidden my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:p-4 overflow-y-auto">
+      <div className="relative w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-floating overflow-hidden my-6">
         {/* Header */}
-        <div className="px-6 py-4 bg-white border-b border-zinc-200 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-900">
-              Schedule Service Appointment
-            </h2>
-            <p className="text-xs text-zinc-500">
-              Select services, choose a time slot, and confirm your vehicle details
-            </p>
+        <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center">
+              <Wrench className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold">Schedule Repair &amp; Service Bay</h2>
+              <p className="text-xs text-slate-300">
+                Choose services, reserve your lift time, and optionally add a courtesy loaner car
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Confirmed Receipt */}
-        {confirmedReceipt ? (
+        {confirmedData?.booking ? (
           <div className="p-6 space-y-5">
-            <div className="p-4 rounded-lg bg-zinc-50 border border-zinc-200 flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-zinc-800 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-zinc-900">
-                    Appointment Confirmed
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold text-emerald-950">
+                    Repair Work Order Confirmed
                   </h3>
-                  <span className="px-2 py-0.5 rounded bg-zinc-200/80 text-zinc-800 font-mono text-xs font-medium">
-                    {confirmedReceipt.bookingCode}
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-200/80 text-emerald-900 font-mono text-xs font-bold">
+                    {confirmedData.booking.bookingCode}
                   </span>
                 </div>
-                <p className="text-xs text-zinc-600 mt-1">
-                  Scheduled with{' '}
-                  <strong className="text-zinc-900">
-                    {confirmedReceipt.workshopName}
-                  </strong>{' '}
-                  in {confirmedReceipt.bayAssigned}.
+                <p className="text-xs text-emerald-800 mt-1">
+                  Booked at <strong>{confirmedData.booking.workshopName}</strong> • Assigned{' '}
+                  <strong>{confirmedData.booking.bayAssigned}</strong>.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 bg-white p-4 rounded-lg border border-zinc-200 text-xs">
+            {confirmedData.loanerRental && (
+              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-3">
+                <KeyRound className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                <div className="text-xs text-blue-900">
+                  <div className="flex items-center gap-2 font-bold">
+                    <span>Courtesy Loaner Reserved</span>
+                    <span className="px-2 py-0.5 rounded bg-blue-200 font-mono">
+                      {confirmedData.loanerRental.rentalCode}
+                    </span>
+                  </div>
+                  <p className="mt-1">
+                    {confirmedData.loanerRental.vehicleSnapshot?.year}{' '}
+                    {confirmedData.loanerRental.vehicleSnapshot?.make}{' '}
+                    {confirmedData.loanerRental.vehicleSnapshot?.model} ({confirmedData.loanerRental.pickupDate} →{' '}
+                    {confirmedData.loanerRental.returnDate}) • Discounted Total:{' '}
+                    <strong className="font-mono">
+                      ${Number(confirmedData.loanerRental.totalPrice).toFixed(2)}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
               <div>
-                <span className="text-zinc-400 block mb-0.5">Date &amp; Time</span>
-                <span className="text-zinc-800 font-medium">
-                  {confirmedReceipt.scheduledDate} at {confirmedReceipt.timeSlot}
+                <span className="text-slate-400 block mb-0.5">Appointment Time</span>
+                <span className="text-slate-900 font-semibold">
+                  {confirmedData.booking.scheduledDate} at {confirmedData.booking.timeSlot}
                 </span>
               </div>
               <div>
-                <span className="text-zinc-400 block mb-0.5">Service Bay</span>
-                <span className="text-zinc-800 font-medium">
-                  {confirmedReceipt.bayAssigned} ({confirmedReceipt.status})
+                <span className="text-slate-400 block mb-0.5">Service Bay</span>
+                <span className="text-slate-900 font-semibold">
+                  {confirmedData.booking.bayAssigned} ({confirmedData.booking.status})
                 </span>
               </div>
               <div>
-                <span className="text-zinc-400 block mb-0.5">Vehicle</span>
-                <span className="text-zinc-800 font-medium">
-                  {confirmedReceipt.vehicleDetails?.year}{' '}
-                  {confirmedReceipt.vehicleDetails?.make}{' '}
-                  {confirmedReceipt.vehicleDetails?.model}
+                <span className="text-slate-400 block mb-0.5">Vehicle</span>
+                <span className="text-slate-900 font-semibold">
+                  {confirmedData.booking.vehicleDetails?.year}{' '}
+                  {confirmedData.booking.vehicleDetails?.make}{' '}
+                  {confirmedData.booking.vehicleDetails?.model}
                 </span>
               </div>
               <div>
-                <span className="text-zinc-400 block mb-0.5">Total Amount</span>
-                <span className="text-zinc-900 font-mono font-semibold text-sm">
-                  ${Number(confirmedReceipt.totalPrice).toFixed(2)}
+                <span className="text-slate-400 block mb-0.5">Repair Estimate</span>
+                <span className="text-slate-900 font-mono font-bold text-sm">
+                  ${Number(confirmedData.booking.totalPrice).toFixed(2)}
                 </span>
               </div>
             </div>
@@ -274,44 +329,43 @@ export default function BookingModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs transition-colors"
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors"
               >
-                Done
+                Done &amp; View My Appointments
               </button>
             </div>
           </div>
         ) : (
           <form
             onSubmit={handleConfirmBooking}
-            className="p-6 space-y-5 max-h-[80vh] overflow-y-auto"
+            className="p-5 sm:p-6 space-y-5 max-h-[78vh] overflow-y-auto"
           >
             {errorMsg && (
-              <div className="p-3 rounded-md bg-zinc-50 border border-zinc-300 text-zinc-800 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Workshop Selection */}
+            {/* Hub Selection */}
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                Workshop
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Select Service Hub
               </label>
               <select
                 value={selectedWorkshopId}
                 onChange={(e) => {
                   const nextId = e.target.value;
                   setSelectedWorkshopId(nextId);
-                  const nextW = workshops.find(
-                    (w) => String(w._id) === String(nextId)
-                  );
+                  setLoanerVehicleId('');
+                  const nextW = workshops.find((w) => String(w._id) === String(nextId));
                   if (nextW?.catalog?.length > 0) {
                     setSelectedItemIds([String(nextW.catalog[0]._id)]);
                   } else {
                     setSelectedItemIds([]);
                   }
                 }}
-                className="w-full px-3 py-2 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 focus:outline-none focus:border-zinc-800"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-600"
               >
                 {workshops.map((w) => (
                   <option key={w._id} value={w._id}>
@@ -320,11 +374,11 @@ export default function BookingModal({
                 ))}
               </select>
               {activeWorkshop && (
-                <p className="text-[11px] text-zinc-500 mt-1 flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-zinc-400" />
+                <p className="text-[11px] text-slate-500 mt-1.5 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
                   <span>
-                    {activeWorkshop.address}, {activeWorkshop.city} •{' '}
-                    {activeWorkshop.openHours}
+                    {activeWorkshop.address}, {activeWorkshop.city} • {activeWorkshop.openHours} •{' '}
+                    {activeWorkshop.bayCount} Certified Lift Bays
                   </span>
                 </p>
               )}
@@ -333,10 +387,10 @@ export default function BookingModal({
             {/* Services & Parts */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-medium text-zinc-700">
-                  Services &amp; Replacement Parts
+                <label className="text-xs font-semibold text-slate-700">
+                  Services &amp; OEM Replacement Parts
                 </label>
-                <span className="text-[11px] text-zinc-500">
+                <span className="text-[11px] font-medium text-blue-600">
                   {selectedItemIds.length} selected
                 </span>
               </div>
@@ -347,40 +401,40 @@ export default function BookingModal({
                     <div
                       key={item._id}
                       onClick={() => toggleItemSelection(item._id)}
-                      className={`p-2.5 rounded-md border cursor-pointer transition-colors flex items-center justify-between gap-3 ${
+                      className={`p-2.5 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-3 ${
                         checked
-                          ? 'bg-zinc-50 border-zinc-800 text-zinc-900'
-                          : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50/60'
+                          ? 'bg-blue-50/70 border-blue-600 text-slate-900'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
                           className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
                             checked
-                              ? 'bg-zinc-900 border-zinc-900 text-white'
-                              : 'border-zinc-300 bg-white'
+                              ? 'bg-blue-600 border-blue-600 text-white'
+                              : 'border-slate-300 bg-white'
                           }`}
                         >
                           {checked && <Check className="w-3 h-3" />}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-medium truncate">
+                            <span className="text-xs font-semibold truncate">
                               {item.name}
                             </span>
-                            <span className="text-[10px] text-zinc-500 inline-flex items-center gap-1">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 inline-flex items-center gap-1 shrink-0">
                               {item.category === 'part' ? (
                                 <>
-                                  <Package className="w-3 h-3" /> Part
+                                  <Package className="w-2.5 h-2.5" /> Part
                                 </>
                               ) : (
                                 <>
-                                  <Wrench className="w-3 h-3" /> Service
+                                  <Wrench className="w-2.5 h-2.5" /> Service
                                 </>
                               )}
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-400">
+                          <p className="text-[11px] text-slate-400">
                             {item.sku} •{' '}
                             {item.category === 'service'
                               ? `${item.estimatedDuration} mins`
@@ -388,7 +442,7 @@ export default function BookingModal({
                           </p>
                         </div>
                       </div>
-                      <span className="font-mono font-semibold text-xs text-zinc-900 shrink-0">
+                      <span className="font-mono font-bold text-xs text-slate-900 shrink-0">
                         ${Number(item.price).toFixed(2)}
                       </span>
                     </div>
@@ -397,25 +451,30 @@ export default function BookingModal({
               </div>
             </div>
 
-            {/* Date & Time Slot */}
+            {/* Date & Bay-Aware Time Slots */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  Date
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Appointment Date
                 </label>
                 <input
                   type="date"
                   value={scheduledDate}
-                  min={getTodayStr()}
-                  onChange={(e) => setScheduledDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 font-mono focus:outline-none focus:border-zinc-800"
+                  min={getDateOffsetStr(0)}
+                  onChange={(e) => {
+                    setScheduledDate(e.target.value);
+                    if (loanerReturnDate < e.target.value) {
+                      setLoanerReturnDate(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs text-slate-900 font-mono focus:outline-none focus:border-blue-600"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  Available Time Slots
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Available Bay Slots
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(availability.slots || []).map((slotObj) => {
@@ -426,15 +485,15 @@ export default function BookingModal({
                         type="button"
                         disabled={!slotObj.available}
                         onClick={() => setTimeSlot(slotObj.timeSlot)}
-                        className={`px-2 py-1.5 rounded text-xs font-mono border transition-colors flex items-center justify-center gap-1 ${
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-mono border transition-colors flex items-center justify-center gap-1 ${
                           !slotObj.available
-                            ? 'bg-zinc-50 border-zinc-200 text-zinc-300 line-through cursor-not-allowed'
+                            ? 'bg-slate-50 border-slate-200 text-slate-300 line-through cursor-not-allowed'
                             : isSelected
-                            ? 'bg-zinc-900 text-white border-zinc-900 font-medium'
-                            : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-blue-400'
                         }`}
                       >
-                        <Clock className="w-3 h-3" />
+                        <Clock className="w-3 h-3 shrink-0" />
                         <span>{slotObj.timeSlot}</span>
                       </button>
                     );
@@ -443,44 +502,158 @@ export default function BookingModal({
               </div>
             </div>
 
-            {/* Vehicle Information */}
-            <div className="pt-3 border-t border-zinc-200 space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
-                <Car className="w-3.5 h-3.5 text-zinc-500" />
-                <span>Vehicle &amp; Contact Information</span>
+            {/* Courtesy Loaner Rental Add-On */}
+            {availableLoaners.length > 0 && (
+              <div className="p-4 rounded-xl bg-gradient-to-r from-blue-50/80 to-indigo-50/70 border border-blue-200/80 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={needsLoanerCar}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setNeedsLoanerCar(next);
+                      if (next && !loanerVehicleId && availableLoaners[0]) {
+                        setLoanerVehicleId(String(availableLoaners[0]._id));
+                      }
+                    }}
+                    className="mt-0.5 w-4 h-4 rounded border-blue-300 text-blue-600"
+                  />
+                  <div className="flex-1">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                      <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Add a Courtesy Loaner Rental Car ($20/day Repair Discount!)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Stay mobile while your car is on the lift. Pick up your loaner right at{' '}
+                      {activeWorkshop?.workshopName}.
+                    </p>
+                  </div>
+                </label>
+
+                {needsLoanerCar && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {availableLoaners.map((v) => {
+                        const chosen = String(v._id) === String(loanerVehicleId);
+                        const discounted = Math.max(0, Number(v.dailyRate) - 20);
+                        return (
+                          <button
+                            key={v._id}
+                            type="button"
+                            onClick={() => setLoanerVehicleId(String(v._id))}
+                            className={`p-2 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                              chosen
+                                ? 'bg-white border-blue-600 ring-2 ring-blue-600/20'
+                                : 'bg-white/70 border-slate-200 hover:bg-white'
+                            }`}
+                          >
+                            <img
+                              src={v.image}
+                              alt={`${v.make} ${v.model}`}
+                              className="w-14 h-10 rounded-lg object-cover shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-slate-900 truncate">
+                                {v.year} {v.make} {v.model}
+                              </div>
+                              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                                <span className="line-through text-slate-400">
+                                  ${v.dailyRate}
+                                </span>
+                                <span className="font-mono font-bold text-blue-700">
+                                  ${discounted}/day
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs">
+                      <label className="text-slate-600 font-medium shrink-0">
+                        Loaner Return Date:
+                      </label>
+                      <input
+                        type="date"
+                        min={scheduledDate}
+                        value={loanerReturnDate}
+                        onChange={(e) => setLoanerReturnDate(e.target.value)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Vehicle Information (with 1-click My Garage selector!) */}
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <Car className="w-4 h-4 text-blue-600" />
+                  <span>Your Vehicle Details</span>
+                </div>
+                {savedVehicles.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {savedVehicles.map((sv) => (
+                      <button
+                        key={sv._id || sv.licensePlate}
+                        type="button"
+                        onClick={() => {
+                          setVehicleMake(sv.make);
+                          setVehicleModel(sv.model);
+                          setVehicleYear(sv.year);
+                          setLicensePlate(sv.licensePlate);
+                          setOdometer(sv.mileage ? String(sv.mileage) : '');
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-[11px] font-medium text-slate-700 border border-slate-200"
+                      >
+                        Use {sv.year} {sv.make} {sv.model}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 <input
                   type="text"
                   value={vehicleMake}
                   onChange={(e) => setVehicleMake(e.target.value)}
-                  placeholder="Make"
+                  placeholder="Make *"
                   required
-                  className="px-3 py-1.5 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
                 />
                 <input
                   type="text"
                   value={vehicleModel}
                   onChange={(e) => setVehicleModel(e.target.value)}
-                  placeholder="Model"
+                  placeholder="Model *"
                   required
-                  className="px-3 py-1.5 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
                 />
                 <input
                   type="number"
                   value={vehicleYear}
                   onChange={(e) => setVehicleYear(e.target.value)}
-                  placeholder="Year"
+                  placeholder="Year *"
                   required
-                  className="px-3 py-1.5 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 font-mono"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 font-mono"
                 />
                 <input
                   type="text"
                   value={licensePlate}
                   onChange={(e) => setLicensePlate(e.target.value)}
                   placeholder="Plate"
-                  className="px-3 py-1.5 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 font-mono uppercase"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 font-mono uppercase"
+                />
+                <input
+                  type="number"
+                  value={odometer}
+                  onChange={(e) => setOdometer(e.target.value)}
+                  placeholder="Miles"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 font-mono col-span-2 sm:col-span-1"
                 />
               </div>
 
@@ -488,19 +661,19 @@ export default function BookingModal({
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Notes for mechanic (optional)"
-                className="w-full px-3 py-1.5 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800"
+                placeholder="Describe symptoms, warning lights, or special requests for technician..."
+                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
               />
             </div>
 
             {/* Footer */}
-            <div className="pt-4 border-t border-zinc-200 flex items-center justify-between">
+            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="text-[11px] text-zinc-500 block">
-                  Estimated Total
+                <span className="text-[11px] text-slate-500 block">
+                  Estimated Total {loanerTotal > 0 ? '(Repair + Loaner)' : '(Repair)'}
                 </span>
-                <span className="text-lg font-semibold font-mono text-zinc-900">
-                  ${totalAmount.toFixed(2)}
+                <span className="text-xl font-bold font-mono text-slate-900">
+                  ${(repairTotal + loanerTotal).toFixed(2)}
                 </span>
               </div>
 
@@ -508,16 +681,16 @@ export default function BookingModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded-md bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-600 text-xs font-medium"
+                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs transition-colors"
+                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-xs shadow-sm shadow-blue-600/20 transition-colors"
                 >
-                  {submitting ? 'Confirming...' : 'Confirm Booking'}
+                  {submitting ? 'Confirming...' : 'Confirm Repair Appointment'}
                 </button>
               </div>
             </div>

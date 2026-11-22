@@ -10,36 +10,59 @@ import {
   Car,
   ArrowRight,
   AlertCircle,
-  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  KeyRound,
+  Sparkles,
+  CreditCard,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
 
 export default function AuthModal({ onAuthSuccess }) {
-  // 'customer' | 'business_owner'
   const [selectedPortalRole, setSelectedPortalRole] = useState('customer');
-  // 'login' | 'register'
+  // 'login' | 'register' | 'forgot'
   const [authMode, setAuthMode] = useState('login');
 
   const [demoAccounts, setDemoAccounts] = useState([]);
-  const [email, setEmail] = useState('alex.mercer@customer.io');
-  const [password, setPassword] = useState('password123');
+  const [showDemoTray, setShowDemoTray] = useState(false);
+
+  // Clean empty login state — realistic placeholders instead of gimmicky pre-filled credentials
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
 
   // Registration fields
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [driverLicenseNumber, setDriverLicenseNumber] = useState('');
+  const [driverLicenseState, setDriverLicenseState] = useState('NY');
   const [workshopName, setWorkshopName] = useState('');
-  const [specialty, setSpecialty] = useState('General Repair & Diagnostics');
+  const [specialty, setSpecialty] = useState('Full-Service Repair & Rentals');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('New York, NY');
+  const [bayCount, setBayCount] = useState('4');
+  const [offersRentals, setOffersRentals] = useState(true);
+  const [offersRepairs, setOffersRepairs] = useState(true);
   const [latitude, setLatitude] = useState('40.7527');
   const [longitude, setLongitude] = useState('-73.9772');
-  const [vehicleMake, setVehicleMake] = useState('Toyota');
-  const [vehicleModel, setVehicleModel] = useState('Camry');
+  const [vehicleMake, setVehicleMake] = useState('');
+  const [vehicleModel, setVehicleModel] = useState('');
   const [vehicleYear, setVehicleYear] = useState('2023');
-  const [licensePlate, setLicensePlate] = useState('NY-KXZ-4821');
+  const [licensePlate, setLicensePlate] = useState('');
+
+  // Forgot password fields
+  const [resetEmail, setResetEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
     apiRequest('/auth/demo-accounts')
@@ -49,39 +72,70 @@ export default function AuthModal({ onAuthSuccess }) {
       .catch(() => {});
   }, []);
 
-  // Update default email when switching between Customer Login and Business Portal Login
   const handleSelectPortalRole = (role) => {
     setSelectedPortalRole(role);
     setErrorMsg('');
-    setAuthMode('login');
-    if (role === 'business_owner') {
-      setEmail('marcus@apexauto.io');
-      setPassword('password123');
-    } else {
-      setEmail('alex.mercer@customer.io');
-      setPassword('password123');
+    setSuccessMsg('');
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+  };
+
+  const switchMode = (nextMode) => {
+    setAuthMode(nextMode);
+    setErrorMsg('');
+    setSuccessMsg('');
+    setPassword('');
+    setConfirmPassword('');
+    if (nextMode === 'register') {
+      setEmail('');
     }
+  };
+
+  const getPasswordStrength = (pw) => {
+    if (!pw) return { label: '', pct: 0, color: 'bg-slate-200' };
+    let score = 0;
+    if (pw.length >= 6) score += 1;
+    if (pw.length >= 10) score += 1;
+    if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+    if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
+    if (score <= 1) return { label: 'Weak', pct: 25, color: 'bg-rose-500' };
+    if (score === 2) return { label: 'Fair', pct: 55, color: 'bg-amber-500' };
+    if (score === 3) return { label: 'Good', pct: 80, color: 'bg-blue-500' };
+    return { label: 'Strong', pct: 100, color: 'bg-emerald-500' };
   };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setErrorMsg('');
+    setSuccessMsg('');
+
+    if (!email.trim() || !password) {
+      setErrorMsg('Please enter both your email address and password.');
+      return;
+    }
+
+    setLoading(true);
     try {
       const res = await apiRequest('/auth/login', {
         method: 'POST',
         body: JSON.stringify({
-          email,
+          email: email.trim(),
           password,
           expectedRole: selectedPortalRole,
         }),
       });
       if (typeof window !== 'undefined' && res.token) {
-        window.localStorage.setItem('automechanix_token', res.token);
+        if (rememberMe) {
+          window.localStorage.setItem('automechanix_token', res.token);
+        } else {
+          window.sessionStorage.setItem('automechanix_token', res.token);
+          window.localStorage.setItem('automechanix_token', res.token);
+        }
       }
       onAuthSuccess(res.user);
     } catch (err) {
-      setErrorMsg(err.message || 'Authentication failed.');
+      setErrorMsg(err.message || 'Authentication failed. Check your credentials.');
     } finally {
       setLoading(false);
     }
@@ -89,27 +143,43 @@ export default function AuthModal({ onAuthSuccess }) {
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setErrorMsg('');
+    setSuccessMsg('');
+
+    if (password.length < 6) {
+      setErrorMsg('Password must be at least 6 characters long.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg('Passwords do not match. Please verify both password fields.');
+      return;
+    }
+
+    setLoading(true);
     try {
       const res = await apiRequest('/auth/register', {
         method: 'POST',
         body: JSON.stringify({
-          name,
-          email,
+          name: name.trim(),
+          email: email.trim(),
           password,
           role: selectedPortalRole,
-          phone,
-          workshopName,
-          specialty,
-          address,
-          city,
+          phone: phone.trim(),
+          driverLicenseNumber: driverLicenseNumber.trim(),
+          driverLicenseState: driverLicenseState.trim(),
+          workshopName: workshopName.trim(),
+          specialty: specialty.trim(),
+          address: address.trim(),
+          city: city.trim(),
+          bayCount: Number(bayCount) || 4,
+          offersRentals,
+          offersRepairs,
           latitude: Number(latitude),
           longitude: Number(longitude),
-          vehicleMake,
-          vehicleModel,
-          vehicleYear: Number(vehicleYear),
-          licensePlate,
+          vehicleMake: vehicleMake.trim() || 'Toyota',
+          vehicleModel: vehicleModel.trim() || 'Camry',
+          vehicleYear: Number(vehicleYear) || 2023,
+          licensePlate: licensePlate.trim(),
         }),
       });
       if (typeof window !== 'undefined' && res.token) {
@@ -123,96 +193,351 @@ export default function AuthModal({ onAuthSuccess }) {
     }
   };
 
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    if (!resetEmail.trim() || newPassword.length < 6) {
+      setErrorMsg('Enter your registered email and a new password (min 6 characters).');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiRequest('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: resetEmail.trim(), newPassword }),
+      });
+      setSuccessMsg(res.message || 'Password updated. You can now sign in.');
+      setEmail(resetEmail.trim());
+      setNewPassword('');
+      setAuthMode('login');
+    } catch (err) {
+      setErrorMsg(err.message || 'Unable to reset password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const filteredDemoAccounts = demoAccounts.filter(
     (acc) => acc.role === selectedPortalRole
   );
+  const strength = getPasswordStrength(password);
 
   return (
-    <div className="min-h-screen bg-white text-zinc-800 flex flex-col justify-between">
-      {/* Top Minimal Header */}
-      <header className="h-16 border-b border-zinc-200 px-6 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-md bg-zinc-800 flex items-center justify-center text-white">
-            <Wrench className="w-4 h-4 stroke-[2]" />
+    <div className="min-h-screen bg-slate-50 text-slate-900 grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Visual Brand Showcase */}
+      <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 relative bg-slate-950 text-white flex-col justify-between p-10 overflow-hidden">
+        <img
+          src="/images/hero-hub.jpg"
+          alt="AutoMechanix Modern Rental Fleet and Repair Hub"
+          className="absolute inset-0 w-full h-full object-cover opacity-45 scale-105"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/40" />
+
+        {/* Brand Header */}
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-600/30">
+            <Wrench className="w-5 h-5" />
           </div>
-          <span className="font-semibold text-sm tracking-tight text-zinc-800">
-            AutoMechanix Workspace
-          </span>
+          <div>
+            <span className="font-bold text-base tracking-tight block">
+              AutoMechanix OS
+            </span>
+            <span className="text-[11px] text-slate-300 tracking-wide uppercase">
+              Vehicle Rental &amp; Repair Suite
+            </span>
+          </div>
         </div>
 
-        <div className="text-xs text-zinc-500">
-          {selectedPortalRole === 'business_owner'
-            ? 'Workshop Administration Access'
-            : 'Vehicle Owner Service Portal'}
-        </div>
-      </header>
-
-      {/* Center Auth Container */}
-      <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md space-y-6">
-          {/* Separate Portal Login Selector */}
-          <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-lg border border-zinc-200">
-            <button
-              type="button"
-              onClick={() => handleSelectPortalRole('customer')}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-medium transition-all ${
-                selectedPortalRole === 'customer'
-                  ? 'bg-white text-zinc-900 shadow-subtle border border-zinc-200/60'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>Customer Portal</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectPortalRole('business_owner')}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-medium transition-all ${
-                selectedPortalRole === 'business_owner'
-                  ? 'bg-white text-zinc-900 shadow-subtle border border-zinc-200/60'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Business Portal</span>
-            </button>
+        {/* Middle Feature Highlights */}
+        <div className="relative z-10 space-y-6 my-auto py-8">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur border border-white/15 text-xs text-blue-200 font-medium">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Unified Fleet Dispatch &amp; Workshop Platform</span>
           </div>
 
-          {/* Portal Heading */}
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-900">
-              {selectedPortalRole === 'business_owner'
-                ? authMode === 'login'
-                  ? 'Sign in to Business Owner Portal'
-                  : 'Register your Mechanic Workshop'
-                : authMode === 'login'
-                ? 'Sign in to Customer Portal'
-                : 'Create a Customer Account'}
-            </h1>
-            <p className="text-xs text-zinc-500">
-              {selectedPortalRole === 'business_owner'
-                ? 'Manage your workshop inventory, service pricing, bay schedule, and map coordinates.'
-                : 'Locate nearby mechanic workshops, view transparent service and part prices, and book appointments.'}
-            </p>
-          </div>
+          <h2 className="text-3xl xl:text-4xl font-bold tracking-tight leading-tight">
+            Rent vehicles, book certified repairs, and run your fleet hub from one place.
+          </h2>
 
-          {errorMsg && (
-            <div className="p-3 rounded-md bg-zinc-50 border border-zinc-300 text-zinc-800 text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-zinc-700 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+          <p className="text-sm text-slate-300 leading-relaxed max-w-md">
+            Seamless mobility for drivers and real-time operational control for automotive
+            workshops &amp; rental operators — complete with digital inspections, courtesy
+            loaners, and live bay tracking.
+          </p>
+
+          <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/10">
+              <div className="flex items-center gap-2 text-blue-300 text-xs font-semibold">
+                <Car className="w-4 h-4" />
+                <span>Instant Fleet Rentals</span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-1">
+                Sedans, EVs, SUVs &amp; vans with pickup/return inspections and loaner discounts.
+              </p>
             </div>
-          )}
 
-          {/* Sign In Form */}
-          {authMode === 'login' ? (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  Email address
+            <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/10">
+              <div className="flex items-center gap-2 text-emerald-300 text-xs font-semibold">
+                <ShieldCheck className="w-4 h-4" />
+                <span>Digital Inspections</span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-1">
+                Live lift bay scheduling, transparent estimates, and OEM parts tracking.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Stats Strip */}
+        <div className="relative z-10 pt-6 border-t border-white/15 grid grid-cols-3 gap-4 text-xs">
+          <div>
+            <div className="text-xl font-bold tabular-nums">4 Hubs</div>
+            <div className="text-slate-400 text-[11px]">NYC &amp; NJ Network</div>
+          </div>
+          <div>
+            <div className="text-xl font-bold tabular-nums">19 Bays</div>
+            <div className="text-slate-400 text-[11px]">ASE Certified Lifts</div>
+          </div>
+          <div>
+            <div className="text-xl font-bold tabular-nums">4.9 ★</div>
+            <div className="text-slate-400 text-[11px]">Verified Customer Rating</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Right Authentication Area */}
+      <div className="lg:col-span-7 xl:col-span-7 flex flex-col justify-between min-h-screen bg-white">
+        {/* Top Mobile/Desktop Header */}
+        <header className="h-16 border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white">
+              <Wrench className="w-4 h-4" />
+            </div>
+            <span className="font-bold text-sm tracking-tight text-slate-900">
+              AutoMechanix OS
+            </span>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500">
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <span>Encrypted JWT Session • Role-Isolated Portals</span>
+          </div>
+
+          <div className="text-xs font-medium text-slate-600">
+            {selectedPortalRole === 'business_owner'
+              ? 'Business Hub Portal'
+              : 'Customer Mobility Portal'}
+          </div>
+        </header>
+
+        {/* Main Form Container */}
+        <main className="flex-1 flex items-center justify-center px-5 sm:px-8 py-8 sm:py-10">
+          <div className="w-full max-w-md space-y-6">
+            {/* Portal Role Switcher */}
+            <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => handleSelectPortalRole('customer')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+                  selectedPortalRole === 'customer'
+                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <User className="w-4 h-4 text-blue-600" />
+                <span>Customer Portal</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectPortalRole('business_owner')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+                  selectedPortalRole === 'business_owner'
+                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Building2 className="w-4 h-4 text-indigo-600" />
+                <span>Business Hub Portal</span>
+              </button>
+            </div>
+
+            {/* Heading */}
+            <div className="space-y-1.5">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                {authMode === 'forgot'
+                  ? 'Reset your password'
+                  : selectedPortalRole === 'business_owner'
+                  ? authMode === 'login'
+                    ? 'Business Hub Sign In'
+                    : 'Register Your Fleet & Repair Hub'
+                  : authMode === 'login'
+                  ? 'Welcome back'
+                  : 'Create your Customer Account'}
+              </h1>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                {authMode === 'forgot'
+                  ? 'Enter your account email and choose a new password to regain instant access.'
+                  : selectedPortalRole === 'business_owner'
+                  ? authMode === 'login'
+                    ? 'Sign in to manage rental fleet dispatch, service bay work orders, parts inventory, and analytics.'
+                    : 'Set up your workshop and rental fleet hub to start accepting bookings immediately.'
+                  : authMode === 'login'
+                  ? 'Sign in to reserve rental vehicles, book certified repairs, track inspections, and manage your garage.'
+                  : 'Create an account to rent vehicles, schedule maintenance, and receive courtesy loaner discounts.'}
+              </p>
+            </div>
+
+            {/* Alerts */}
+            {errorMsg && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+
+            {/* MODE 1: SIGN IN */}
+            {authMode === 'login' && (
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Email address
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={
+                        selectedPortalRole === 'business_owner'
+                          ? 'marcus@apexauto.io'
+                          : 'alex.mercer@customer.io'
+                      }
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetEmail(email);
+                        switchMode('forgot');
+                      }}
+                      className="text-xs font-medium text-blue-600 hover:text-blue-700"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-xs text-slate-600">
+                    Keep me signed in on this browser
+                  </span>
                 </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm shadow-blue-600/25 transition-all"
+                >
+                  <span>
+                    {loading
+                      ? 'Authenticating...'
+                      : selectedPortalRole === 'business_owner'
+                      ? 'Sign In to Business Hub'
+                      : 'Sign In to Customer Portal'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+            )}
+
+            {/* MODE 2: REGISTER */}
+            {authMode === 'register' && (
+              <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Full name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Jordan Taylor"
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Phone number
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+1 (212) 555-0199"
+                        className="w-full pl-8 pr-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Email address *
+                  </label>
                   <input
                     type="email"
                     required
@@ -220,291 +545,340 @@ export default function AuthModal({ onAuthSuccess }) {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={
                       selectedPortalRole === 'business_owner'
-                        ? 'owner@workshop.io'
-                        : 'customer@example.com'
+                        ? 'owner@yourhub.com'
+                        : 'you@example.com'
                     }
-                    className="w-full pl-9 pr-3.5 py-2 rounded-md bg-white border border-zinc-300 text-sm text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-800"
+                    className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-9 pr-3.5 py-2 rounded-md bg-white border border-zinc-300 text-sm text-zinc-800 focus:outline-none focus:border-zinc-800"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors"
-              >
-                <span>
-                  {loading
-                    ? 'Signing in...'
-                    : selectedPortalRole === 'business_owner'
-                    ? 'Enter Business Owner Portal'
-                    : 'Enter Customer Portal'}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          ) : (
-            /* Register Form */
-            <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Full name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Full name"
-                    className="w-full px-3 py-2 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 focus:outline-none focus:border-zinc-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Phone number
-                  </label>
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Password *
+                    </label>
                     <input
-                      type="text"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+1 (212) 555-0199"
-                      className="w-full pl-8 pr-3 py-2 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 focus:outline-none focus:border-zinc-800"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Min 6 characters"
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Confirm password *
+                    </label>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                     />
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {password && (
+                  <div className="space-y-1">
+                    <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${strength.color}`}
+                        style={{ width: `${strength.pct}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500">
+                      <span>Password strength: {strength.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((p) => !p)}
+                        className="text-blue-600 font-medium"
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {selectedPortalRole === 'business_owner' ? (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                      <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Hub &amp; Workshop Details</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        required
+                        value={workshopName}
+                        onChange={(e) => setWorkshopName(e.target.value)}
+                        placeholder="Hub / Workshop Name *"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        value={specialty}
+                        onChange={(e) => setSpecialty(e.target.value)}
+                        placeholder="Specialty"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Street Address *"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="City, State"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        max="25"
+                        value={bayCount}
+                        onChange={(e) => setBayCount(e.target.value)}
+                        placeholder="Service Bays"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                      <div className="flex items-center gap-3 text-xs text-slate-700 px-1">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={offersRentals}
+                            onChange={(e) => setOffersRentals(e.target.checked)}
+                            className="rounded text-blue-600"
+                          />
+                          <span>Rentals</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={offersRepairs}
+                            onChange={(e) => setOffersRepairs(e.target.checked)}
+                            className="rounded text-blue-600"
+                          />
+                          <span>Repairs</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                      <Car className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Personal Vehicle &amp; Driver License (Optional)</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={vehicleMake}
+                        onChange={(e) => setVehicleMake(e.target.value)}
+                        placeholder="Vehicle Make (e.g. Honda)"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        value={vehicleModel}
+                        onChange={(e) => setVehicleModel(e.target.value)}
+                        placeholder="Model (e.g. Accord)"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="number"
+                        value={vehicleYear}
+                        onChange={(e) => setVehicleYear(e.target.value)}
+                        placeholder="Year"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        value={licensePlate}
+                        onChange={(e) => setLicensePlate(e.target.value)}
+                        placeholder="License Plate"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="col-span-2 relative">
+                        <CreditCard className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={driverLicenseNumber}
+                          onChange={(e) => setDriverLicenseNumber(e.target.value)}
+                          placeholder="Driver License # (for rentals)"
+                          className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={driverLicenseState}
+                        onChange={(e) => setDriverLicenseState(e.target.value)}
+                        placeholder="State (NY)"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm shadow-blue-600/25 transition-all"
+                >
+                  <span>
+                    {loading ? 'Creating your account...' : 'Create Account & Continue'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+            )}
+
+            {/* MODE 3: FORGOT PASSWORD */}
+            {authMode === 'forgot' && (
+              <form onSubmit={handleForgotSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Email address
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Registered Email
                   </label>
                   <input
                     type="email"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 focus:outline-none focus:border-zinc-800"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-blue-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Password
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    New Password
                   </label>
                   <input
                     type="password"
                     required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 rounded-md bg-white border border-zinc-300 text-xs text-zinc-800 focus:outline-none focus:border-zinc-800"
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Choose a new password (min 6 chars)"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-blue-600"
                   />
                 </div>
-              </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{loading ? 'Updating Password...' : 'Update Password'}</span>
+                </button>
+              </form>
+            )}
 
-              {selectedPortalRole === 'business_owner' ? (
-                <div className="p-3.5 rounded-md bg-zinc-50 border border-zinc-200 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
-                    <MapPin className="w-3.5 h-3.5 text-zinc-500" />
-                    <span>Workshop Profile &amp; Location</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      required
-                      value={workshopName}
-                      onChange={(e) => setWorkshopName(e.target.value)}
-                      placeholder="Workshop Name"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs text-zinc-800"
-                    />
-                    <input
-                      type="text"
-                      value={specialty}
-                      onChange={(e) => setSpecialty(e.target.value)}
-                      placeholder="Specialty"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs text-zinc-800"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Street Address"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs text-zinc-800"
-                    />
-                    <input
-                      type="text"
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      placeholder="City, State"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs text-zinc-800"
-                    />
-                    <input
-                      type="number"
-                      step="any"
-                      value={latitude}
-                      onChange={(e) => setLatitude(e.target.value)}
-                      placeholder="Latitude"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs font-mono text-zinc-800"
-                    />
-                    <input
-                      type="number"
-                      step="any"
-                      value={longitude}
-                      onChange={(e) => setLongitude(e.target.value)}
-                      placeholder="Longitude"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs font-mono text-zinc-800"
-                    />
-                  </div>
-                </div>
+            {/* Switch Auth Mode Links */}
+            <div className="text-center text-xs text-slate-500">
+              {authMode === 'login' ? (
+                <>
+                  New to AutoMechanix?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('register')}
+                    className="font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    Create a{' '}
+                    {selectedPortalRole === 'business_owner'
+                      ? 'Business Hub'
+                      : 'Customer'}{' '}
+                    account
+                  </button>
+                </>
               ) : (
-                <div className="p-3.5 rounded-md bg-zinc-50 border border-zinc-200 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
-                    <Car className="w-3.5 h-3.5 text-zinc-500" />
-                    <span>Vehicle Details</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={vehicleMake}
-                      onChange={(e) => setVehicleMake(e.target.value)}
-                      placeholder="Make (e.g. Honda)"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs text-zinc-800"
-                    />
-                    <input
-                      type="text"
-                      value={vehicleModel}
-                      onChange={(e) => setVehicleModel(e.target.value)}
-                      placeholder="Model (e.g. Civic)"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs text-zinc-800"
-                    />
-                    <input
-                      type="number"
-                      value={vehicleYear}
-                      onChange={(e) => setVehicleYear(e.target.value)}
-                      placeholder="Year"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs font-mono text-zinc-800"
-                    />
-                    <input
-                      type="text"
-                      value={licensePlate}
-                      onChange={(e) => setLicensePlate(e.target.value)}
-                      placeholder="License Plate"
-                      className="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs font-mono uppercase text-zinc-800"
-                    />
-                  </div>
-                </div>
+                <>
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('login')}
+                    className="font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    Back to Sign In
+                  </button>
+                </>
               )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors"
-              >
-                <span>
-                  {loading ? 'Creating account...' : 'Create Account & Sign In'}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          )}
-
-          {/* Toggle Login / Register */}
-          <div className="text-center pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode(authMode === 'login' ? 'register' : 'login');
-                setErrorMsg('');
-              }}
-              className="text-xs text-zinc-500 hover:text-zinc-900 underline underline-offset-4"
-            >
-              {authMode === 'login'
-                ? `Need a ${
-                    selectedPortalRole === 'business_owner'
-                      ? 'Business Owner'
-                      : 'Customer'
-                  } account? Register here`
-                : 'Already have an account? Sign in instead'}
-            </button>
-          </div>
-
-          {/* Pre-configured Accounts for the Selected Portal */}
-          {authMode === 'login' && filteredDemoAccounts.length > 0 && (
-            <div className="pt-5 border-t border-zinc-200 space-y-2.5">
-              <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                <span>
-                  Available{' '}
-                  {selectedPortalRole === 'business_owner'
-                    ? 'Workshop Partner'
-                    : 'Customer'}{' '}
-                  Accounts
-                </span>
-                <span className="font-mono">Password: password123</span>
-              </div>
-              <div className="space-y-1.5">
-                {filteredDemoAccounts.map((acc) => {
-                  const isFilled = email === acc.email;
-                  return (
-                    <button
-                      key={acc._id}
-                      type="button"
-                      onClick={() => {
-                        setEmail(acc.email);
-                        setPassword('password123');
-                      }}
-                      className={`w-full px-3 py-2 rounded-md border text-left flex items-center justify-between text-xs transition-colors ${
-                        isFilled
-                          ? 'bg-zinc-100 border-zinc-400 text-zinc-900'
-                          : 'bg-white border-zinc-200 hover:bg-zinc-50 text-zinc-600'
-                      }`}
-                    >
-                      <div className="truncate pr-2">
-                        <span className="font-medium text-zinc-800">
-                          {acc.role === 'business_owner'
-                            ? acc.workshopProfile?.workshopName || acc.name
-                            : acc.name}
-                        </span>
-                        <span className="text-zinc-400 mx-1.5">•</span>
-                        <span className="font-mono text-[11px] text-zinc-500">
-                          {acc.email}
-                        </span>
-                      </div>
-                      {isFilled && (
-                        <Check className="w-3.5 h-3.5 text-zinc-800 shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
-          )}
-        </div>
-      </main>
 
-      {/* Minimal Footer */}
-      <footer className="h-12 border-t border-zinc-200 px-6 flex items-center justify-between text-[11px] text-zinc-400">
-        <span>AutoMechanix Workspace</span>
-        <span>Separate Customer &amp; Business Authentication</span>
-      </footer>
+            {/* Subtle, Collapsible Evaluation Credentials Drawer (Closed by Default!) */}
+            {authMode === 'login' && filteredDemoAccounts.length > 0 && (
+              <div className="pt-4 border-t border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setShowDemoTray((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium transition-colors"
+                >
+                  <span>Need test access? Quick-fill demo credentials</span>
+                  {showDemoTray ? (
+                    <ChevronUp className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showDemoTray && (
+                  <div className="mt-2.5 space-y-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="flex items-center justify-between px-1 pb-1 text-[11px] text-slate-500">
+                      <span>Click any account to populate form</span>
+                      <span className="font-mono text-slate-600">pw: password123</span>
+                    </div>
+                    {filteredDemoAccounts.map((acc) => (
+                      <button
+                        key={acc._id}
+                        type="button"
+                        onClick={() => {
+                          setEmail(acc.email);
+                          setPassword('password123');
+                          setErrorMsg('');
+                        }}
+                        className={`w-full px-3 py-2 rounded-lg border text-left flex items-center justify-between text-xs transition-colors ${
+                          email === acc.email
+                            ? 'bg-blue-50 border-blue-300 text-blue-900'
+                            : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        <div className="truncate pr-2">
+                          <span className="font-semibold block truncate">
+                            {acc.role === 'business_owner'
+                              ? acc.workshopProfile?.workshopName || acc.name
+                              : acc.name}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {acc.email}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-medium text-blue-600 shrink-0">
+                          Fill
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </main>
+
+        {/* Footer */}
+        <footer className="h-12 border-t border-slate-200/80 px-5 sm:px-8 flex items-center justify-between text-[11px] text-slate-400">
+          <span>© {new Date().getFullYear()} AutoMechanix OS</span>
+          <span>Vehicle Rental &amp; Repair Management</span>
+        </footer>
+      </div>
     </div>
   );
 }

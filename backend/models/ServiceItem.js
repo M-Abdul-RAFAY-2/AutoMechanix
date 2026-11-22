@@ -2,8 +2,7 @@ const mongoose = require('mongoose');
 
 /**
  * ServiceItem Schema
- * Represents both Workshop Services (e.g., Oil Change, Filter Change, Alignment)
- * and Replacement Parts (e.g., Synthetic Oil 5W-30, OEM Oil Filter, Ceramic Brake Pads).
+ * Represents Workshop Repair Services & OEM Replacement Parts Inventory.
  */
 const serviceItemSchema = new mongoose.Schema(
   {
@@ -44,15 +43,18 @@ const serviceItemSchema = new mongoose.Schema(
       min: [0, 'Price cannot be negative'],
     },
     estimatedDuration: {
-      // Duration in minutes (primarily for services)
       type: Number,
       default: 45,
       min: 0,
     },
     stockQuantity: {
-      // Inventory count (primarily for replacement parts)
       type: Number,
       default: 25,
+      min: 0,
+    },
+    lowStockThreshold: {
+      type: Number,
+      default: 10,
       min: 0,
     },
     inStock: {
@@ -62,6 +64,19 @@ const serviceItemSchema = new mongoose.Schema(
     warrantyMonths: {
       type: Number,
       default: 12,
+    },
+    supplier: {
+      type: String,
+      trim: true,
+      default: 'OEM Direct Supply',
+    },
+    image: {
+      type: String,
+      default: '/images/service-oil.jpg',
+    },
+    isPopular: {
+      type: Boolean,
+      default: false,
     },
   },
   {

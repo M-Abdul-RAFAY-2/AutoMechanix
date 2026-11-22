@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Wrench,
   Calendar,
@@ -11,6 +11,16 @@ import {
   Menu,
   X,
   Plus,
+  Car,
+  KeyRound,
+  LayoutDashboard,
+  Search,
+  Bell,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  Compass,
+  ArrowUpRight,
 } from 'lucide-react';
 
 export default function Navbar({
@@ -18,52 +28,109 @@ export default function Navbar({
   activeTab,
   setActiveTab,
   onSignOut,
-  bookingCount = 0,
-  catalogCount = 0,
-  onQuickBook,
+  counts = {},
+  onQuickAction,
+  onSecondaryAction,
+  globalSearchItems = [],
+  onSelectSearchResult,
+  notifications = [],
+  onNotificationClick,
+  pageTitle = '',
+  pageSubtitle = '',
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const searchRef = useRef(null);
+  const notifRef = useRef(null);
   const isOwner = currentUser?.role === 'business_owner';
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (searchRef.current && !searchRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const navItems = isOwner
     ? [
         {
+          id: 'overview',
+          label: 'Operations Overview',
+          icon: LayoutDashboard,
+          badge: null,
+        },
+        {
           id: 'bookings',
-          label: 'Booking Dashboard',
-          icon: Calendar,
-          badge: bookingCount > 0 ? bookingCount : null,
+          label: 'Repair Work Orders',
+          icon: Wrench,
+          badge: counts.bookings || null,
+        },
+        {
+          id: 'fleet',
+          label: 'Rental Fleet',
+          icon: Car,
+          badge: counts.fleet || null,
+        },
+        {
+          id: 'rentals',
+          label: 'Rental Reservations',
+          icon: KeyRound,
+          badge: counts.rentals || null,
         },
         {
           id: 'inventory',
-          label: 'Inventory & Pricing',
+          label: 'Parts & Services',
           icon: Package,
-          badge: catalogCount > 0 ? catalogCount : null,
+          badge: counts.lowStock > 0 ? `${counts.lowStock} low` : counts.catalog || null,
+          badgeTone: counts.lowStock > 0 ? 'amber' : 'default',
         },
         {
           id: 'profile',
-          label: 'Workshop Profile',
+          label: 'Hub Profile & Map',
           icon: SlidersHorizontal,
           badge: null,
         },
       ]
     : [
         {
-          id: 'map',
-          label: 'Locality Map',
-          icon: MapPin,
+          id: 'discover',
+          label: 'Dashboard & Hubs',
+          icon: Compass,
           badge: null,
         },
         {
+          id: 'rentals',
+          label: 'Rent a Vehicle',
+          icon: Car,
+          badge: counts.fleet || null,
+        },
+        {
           id: 'catalog',
-          label: 'Services & Parts',
+          label: 'Repair & Parts',
           icon: Wrench,
-          badge: catalogCount > 0 ? catalogCount : null,
+          badge: counts.catalog || null,
         },
         {
           id: 'my-bookings',
-          label: 'My Appointments',
+          label: 'My Rentals & Repairs',
           icon: Calendar,
-          badge: bookingCount > 0 ? bookingCount : null,
+          badge: counts.myActivity || null,
+          badgeTone: counts.pendingApprovals > 0 ? 'amber' : 'default',
+        },
+        {
+          id: 'garage',
+          label: 'My Garage & Profile',
+          icon: User,
+          badge: counts.garage || null,
         },
       ];
 
@@ -75,21 +142,34 @@ export default function Navbar({
   const activeNavItem =
     navItems.find((item) => item.id === activeTab) || navItems[0];
 
+  const matchedSearchResults = searchQuery.trim()
+    ? globalSearchItems
+        .filter((item) => {
+          const q = searchQuery.trim().toLowerCase();
+          return (
+            (item.title || '').toLowerCase().includes(q) ||
+            (item.subtitle || '').toLowerCase().includes(q) ||
+            (item.keywords || '').toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 8)
+    : [];
+
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full justify-between bg-zinc-50/70 border-r border-zinc-200 select-none">
-      {/* Top Brand & Role Context */}
-      <div className="p-4 space-y-6">
-        <div className="flex items-center justify-between px-2">
+    <div className="flex flex-col h-full justify-between bg-slate-950 text-slate-100 select-none">
+      {/* Top Brand & Primary CTA */}
+      <div className="p-4 space-y-5 overflow-y-auto">
+        <div className="flex items-center justify-between px-1.5">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-md bg-zinc-900 flex items-center justify-center text-white shrink-0">
-              <Wrench className="w-4 h-4 stroke-[2]" />
+            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-md shadow-blue-600/30">
+              <Wrench className="w-4 h-4 stroke-[2.2]" />
             </div>
-            <div className="leading-tight">
-              <span className="font-semibold text-sm tracking-tight text-zinc-900 block">
-                AutoMechanix
+            <div className="leading-tight min-w-0">
+              <span className="font-bold text-sm tracking-tight text-white block truncate">
+                AutoMechanix OS
               </span>
-              <span className="text-[11px] text-zinc-500 block">
-                {isOwner ? 'Business Portal' : 'Customer Portal'}
+              <span className="text-[11px] text-slate-400 block truncate">
+                {isOwner ? 'Fleet & Repair Hub' : 'Customer Mobility'}
               </span>
             </div>
           </div>
@@ -97,33 +177,47 @@ export default function Navbar({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-md text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200/60"
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            aria-label="Close navigation menu"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Optional Quick Action for Customers */}
-        {!isOwner && onQuickBook && (
-          <div className="px-1">
+        {/* Role-specific Quick Action Buttons */}
+        <div className="grid grid-cols-1 gap-2 px-0.5">
+          {onQuickAction && (
             <button
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                onQuickBook();
+                onQuickAction();
               }}
-              className="w-full py-2 px-3 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs flex items-center justify-center gap-1.5 transition-colors shadow-subtle"
+              className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm shadow-blue-900/40"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Book Appointment</span>
+              <span>{isOwner ? 'New Work Order' : 'Book Repair Service'}</span>
             </button>
-          </div>
-        )}
+          )}
+          {onSecondaryAction && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onSecondaryAction();
+              }}
+              className="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-100 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Car className="w-3.5 h-3.5 text-blue-400" />
+              <span>{isOwner ? 'Add Fleet Vehicle' : 'Browse Rental Fleet'}</span>
+            </button>
+          )}
+        </div>
 
         {/* Navigation Links */}
         <div className="space-y-1">
-          <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-            {isOwner ? 'Workshop Management' : 'Navigation'}
+          <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            {isOwner ? 'Hub Management' : 'Explore & Manage'}
           </div>
           <nav className="space-y-1">
             {navItems.map((item) => {
@@ -134,26 +228,28 @@ export default function Navbar({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectTab(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-md text-xs font-medium transition-colors ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all ${
                     isActive
-                      ? 'bg-zinc-900 text-white shadow-subtle'
-                      : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/50'
+                      ? 'bg-white/10 text-white shadow-sm ring-1 ring-white/15'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <IconComponent
-                      className={`w-4 h-4 ${
-                        isActive ? 'text-white' : 'text-zinc-500'
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-blue-400' : 'text-slate-500'
                       }`}
                     />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </div>
                   {item.badge !== null && (
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                        isActive
-                          ? 'bg-zinc-700 text-zinc-100'
-                          : 'bg-zinc-200/80 text-zinc-600'
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono shrink-0 ${
+                        item.badgeTone === 'amber'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : isActive
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-800 text-slate-300'
                       }`}
                     >
                       {item.badge}
@@ -167,31 +263,36 @@ export default function Navbar({
       </div>
 
       {/* Bottom Authenticated User Card & Sign Out */}
-      <div className="p-4 border-t border-zinc-200 space-y-3 bg-white">
-        <div className="flex items-center gap-2.5 px-1">
-          <div className="w-8 h-8 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-600 shrink-0">
-            {isOwner ? (
-              <Building2 className="w-4 h-4" />
-            ) : (
-              <User className="w-4 h-4" />
-            )}
+      <div className="p-4 border-t border-slate-800/90 space-y-3 bg-slate-900/60">
+        <button
+          type="button"
+          onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
+          className="w-full flex items-center gap-2.5 p-1.5 -m-1.5 rounded-xl hover:bg-slate-800/70 transition-colors text-left"
+        >
+          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-semibold text-xs shrink-0">
+            {(currentUser?.name || 'U')
+              .split(' ')
+              .map((p) => p[0])
+              .join('')
+              .slice(0, 2)
+              .toUpperCase()}
           </div>
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-xs font-semibold text-zinc-800 truncate">
+            <div className="text-xs font-semibold text-white truncate">
               {isOwner
                 ? currentUser?.workshopProfile?.workshopName || currentUser?.name
                 : currentUser?.name}
             </div>
-            <div className="text-[11px] text-zinc-500 truncate">
+            <div className="text-[11px] text-slate-400 truncate">
               {currentUser?.email}
             </div>
           </div>
-        </div>
+        </button>
 
         <button
           type="button"
           onClick={onSignOut}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-xs font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-rose-600/20 border border-slate-700/80 hover:border-rose-500/40 text-xs font-medium text-slate-300 hover:text-rose-200 transition-colors"
         >
           <LogOut className="w-3.5 h-3.5" />
           <span>Sign Out</span>
@@ -203,39 +304,232 @@ export default function Navbar({
   return (
     <>
       {/* Desktop Fixed Left Sidebar */}
-      <aside className="hidden lg:block lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30">
+      <aside className="hidden lg:block lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 lg:z-40">
         {renderSidebarContent()}
       </aside>
 
-      {/* Mobile & Tablet Sticky Top Header */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur border-b border-zinc-200 px-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-1.5 -ml-1.5 rounded-md text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
-            aria-label="Open navigation sidebar"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div className="w-7 h-7 rounded-md bg-zinc-900 flex items-center justify-center text-white">
-            <Wrench className="w-3.5 h-3.5" />
-          </div>
-          <span className="font-semibold text-sm text-zinc-900">
-            {activeNavItem?.label || 'AutoMechanix'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!isOwner && onQuickBook && (
+      {/* STICKY TOP DASHBOARD HEADER (ALL SCREEN SIZES: MOBILE, TABLET & DESKTOP!) */}
+      <header className="sticky top-0 z-30 lg:pl-64 bg-white/92 backdrop-blur-md border-b border-slate-200/90 shadow-subtle">
+        <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          {/* Left: Mobile Drawer Button + Sticky Context Title */}
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={onQuickBook}
-              className="px-2.5 py-1.5 rounded-md bg-zinc-900 text-white text-xs font-medium"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 -ml-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              aria-label="Open navigation sidebar"
             >
-              Book
+              <Menu className="w-5 h-5" />
             </button>
-          )}
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                  {pageTitle || activeNavItem?.label || 'AutoMechanix OS'}
+                </h2>
+                <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
+                  {isOwner ? 'Business Hub' : 'Customer'}
+                </span>
+              </div>
+              {pageSubtitle && (
+                <p className="hidden sm:block text-[11px] text-slate-500 truncate max-w-xs xl:max-w-md">
+                  {pageSubtitle}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Center: Global Sticky Search Bar */}
+          <div
+            ref={searchRef}
+            className="hidden md:block flex-1 max-w-md relative"
+          >
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder={
+                isOwner
+                  ? 'Search bookings, fleet plates, customers, parts...'
+                  : 'Search rental cars, hubs, oil change, brakes...'
+              }
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-100/80 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {/* Instant Search Results Dropdown */}
+            {searchFocused && searchQuery.trim() && (
+              <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-xl border border-slate-200 shadow-floating overflow-hidden z-50">
+                {matchedSearchResults.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-500">
+                    No matching items found for &ldquo;{searchQuery}&rdquo;
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                    {matchedSearchResults.map((res) => (
+                      <button
+                        key={res.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchFocused(false);
+                          setSearchQuery('');
+                          if (onSelectSearchResult) onSelectSearchResult(res);
+                        }}
+                        className="w-full px-3.5 py-2.5 hover:bg-slate-50 flex items-center justify-between gap-3 text-left transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-600">
+                              {res.type}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-900 truncate">
+                              {res.title}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {res.subtitle}
+                          </p>
+                        </div>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Notifications Bell + Quick Action + Profile Chip */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Notifications Bell */}
+            <div ref={notifRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((prev) => !prev)}
+                className="relative p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors"
+                aria-label="Open notifications"
+              >
+                <Bell className="w-4 h-4" />
+                {notifications.length > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {notifications.length > 9 ? '9+' : notifications.length}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl border border-slate-200 shadow-floating overflow-hidden z-50">
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+                    <span className="text-xs font-bold text-slate-900">
+                      Live Alerts &amp; Activity ({notifications.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {notifications.length === 0 ? (
+                    <div className="p-6 text-center space-y-1">
+                      <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto" />
+                      <p className="text-xs font-semibold text-slate-700">
+                        All caught up!
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        No pending alerts or urgent actions right now.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                      {notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            setNotifOpen(false);
+                            if (onNotificationClick) onNotificationClick(n);
+                          }}
+                          className="w-full p-3.5 hover:bg-slate-50 flex items-start gap-2.5 text-left transition-colors"
+                        >
+                          <div
+                            className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                              n.severity === 'critical'
+                                ? 'bg-rose-100 text-rose-600'
+                                : n.severity === 'warning'
+                                ? 'bg-amber-100 text-amber-600'
+                                : 'bg-blue-100 text-blue-600'
+                            }`}
+                          >
+                            {n.severity === 'critical' || n.severity === 'warning' ? (
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            ) : (
+                              <Info className="w-3.5 h-3.5" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-900 truncate">
+                              {n.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                              {n.detail}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Header Primary Quick CTA */}
+            {onQuickAction && (
+              <button
+                type="button"
+                onClick={onQuickAction}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm shadow-blue-600/20 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {isOwner ? 'New Work Order' : 'Book Repair'}
+                </span>
+              </button>
+            )}
+
+            {/* Profile Avatar Pill */}
+            <button
+              type="button"
+              onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
+              className="hidden sm:flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 transition-colors"
+              title="Open Profile Settings"
+            >
+              <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[11px] font-bold">
+                {isOwner ? (
+                  <Building2 className="w-3.5 h-3.5" />
+                ) : (
+                  <User className="w-3.5 h-3.5" />
+                )}
+              </div>
+              <span className="text-xs font-semibold text-slate-800 max-w-[110px] truncate">
+                {currentUser?.name?.split(' ')[0]}
+              </span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -243,10 +537,10 @@ export default function Navbar({
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-zinc-900/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] h-full bg-white z-10 shadow-floating">
+          <div className="relative w-72 max-w-[85vw] h-full bg-slate-950 z-10 shadow-floating">
             {renderSidebarContent()}
           </div>
         </div>

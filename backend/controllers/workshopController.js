@@ -1,9 +1,13 @@
 const User = require('../models/User');
 const ServiceItem = require('../models/ServiceItem');
 const Booking = require('../models/Booking');
+const RentalVehicle = require('../models/RentalVehicle');
+const RentalBooking = require('../models/RentalBooking');
+const Review = require('../models/Review');
 const {
   getDbStatus,
   memoryStore,
+  persistMemoryStore,
   calculateDistanceKm,
   getDateOffset,
 } = require('../config/db');
@@ -26,29 +30,34 @@ const sanitizeWorkshopUser = (u) => {
 };
 
 // GET /api/workshops
-// Supports spatial query params: ?lat=40.7589&lng=-73.9851&radiusKm=25&search=&specialty=
 const getWorkshops = async (req, res) => {
   try {
-    const { lat, lng, radiusKm, search, specialty, date } = req.query;
+    const { lat, lng, radiusKm, search, specialty, date, offersRentals, offersRepairs } =
+      req.query;
     const targetDate = date || getDateOffset(0);
     const { isMongoConnected } = getDbStatus();
 
-    const rawOwners = isMongoConnected
-      ? await User.find({ role: 'business_owner' }).lean()
-      : memoryStore.users.filter((u) => u.role === 'business_owner');
-
-    const allItems = isMongoConnected
-      ? await ServiceItem.find({}).lean()
-      : memoryStore.serviceItems;
-
-    const dateBookings = isMongoConnected
-      ? await Booking.find({
-          scheduledDate: targetDate,
-          status: { $ne: 'cancelled' },
-        }).lean()
-      : memoryStore.bookings.filter(
-          (b) => b.scheduledDate === targetDate && b.status !== 'cancelled'
-        );
+    const [rawOwners, allItems, dateBookings, allVehicles, allReviews] =
+      isMongoConnected
+        ? await Promise.all([
+            User.find({ role: 'business_owner' }).lean(),
+            ServiceItem.find({}).lean(),
+            Booking.find({
+              scheduledDate: targetDate,
+              status: { $ne: 'cancelled' },
+            }).lean(),
+            RentalVehicle.find({}).lean(),
+            Review.find({}).sort({ createdAt: -1 }).lean(),
+          ])
+        : [
+            memoryStore.users.filter((u) => u.role === 'business_owner'),
+            memoryStore.serviceItems,
+            memoryStore.bookings.filter(
+              (b) => b.scheduledDate === targetDate && b.status !== 'cancelled'
+            ),
+            memoryStore.rentalVehicles || [],
+            memoryStore.reviews || [],
+          ];
 
     const parsedLat = lat !== undefined && lat !== '' ? Number(lat) : null;
     const parsedLng = lng !== undefined && lng !== '' ? Number(lng) : null;
@@ -73,11 +82,20 @@ const getWorkshops = async (req, res) => {
           ? calculateDistanceKm(parsedLat, parsedLng, workshopLat, workshopLng)
           : null;
 
-      const workshopItems = allItems.filter(
-        (item) => String(item.workshop) === String(clean._id)
-      );
+      const workshopItems = allItems
+        .filter((item) => String(item.workshop) === String(clean._id))
+        .map((item) => ({ ...item, _id: String(item._id), workshop: String(item.workshop) }));
       const services = workshopItems.filter((i) => i.category === 'service');
       const parts = workshopItems.filter((i) => i.category === 'part');
+
+      const workshopFleet = allVehicles
+        .filter((v) => String(v.workshop) === String(clean._id))
+        .map((v) => ({ ...v, _id: String(v._id), workshop: String(v.workshop) }));
+      const availableFleet = workshopFleet.filter((v) => v.status === 'available');
+
+      const workshopReviews = allReviews.filter(
+        (r) => String(r.workshopId) === String(clean._id)
+      );
 
       const startingPrice =
         services.length > 0
@@ -86,12 +104,21 @@ const getWorkshops = async (req, res) => {
           ? Math.min(...workshopItems.map((s) => Number(s.price)))
           : 59.99;
 
+      const startingDailyRate =
+        workshopFleet.length > 0
+          ? Math.min(...workshopFleet.map((v) => Number(v.dailyRate)))
+          : null;
+
+      const bayCount = Number(profile.bayCount) || 4;
       const workshopBookingsToday = dateBookings.filter(
         (b) => String(b.workshop) === String(clean._id)
       );
-      const bookedSlots = workshopBookingsToday.map((b) => b.timeSlot);
+      const slotCounts = {};
+      workshopBookingsToday.forEach((b) => {
+        slotCounts[b.timeSlot] = (slotCounts[b.timeSlot] || 0) + 1;
+      });
       const availableSlots = STANDARD_TIME_SLOTS.filter(
-        (slot) => !bookedSlots.includes(slot)
+        (slot) => (slotCounts[slot] || 0) < bayCount
       );
 
       return {
@@ -105,10 +132,14 @@ const getWorkshops = async (req, res) => {
         address: profile.address || '',
         city: profile.city || '',
         openHours: profile.openHours || '08:00 AM - 06:00 PM',
-        bayCount: profile.bayCount || 4,
-        rating: profile.rating || 4.8,
-        reviewCount: profile.reviewCount || 15,
+        bayCount,
+        rating: Number(profile.rating || 4.8),
+        reviewCount: Number(profile.reviewCount || 0),
         isVerified: profile.isVerified !== false,
+        image: profile.image || '/images/workshop-apex.jpg',
+        offersRentals: profile.offersRentals !== false,
+        offersRepairs: profile.offersRepairs !== false,
+        amenities: Array.isArray(profile.amenities) ? profile.amenities : [],
         location: {
           type: 'Point',
           coordinates: [workshopLng, workshopLat],
@@ -118,14 +149,18 @@ const getWorkshops = async (req, res) => {
         distanceKm,
         serviceCount: services.length,
         partCount: parts.length,
+        fleetCount: workshopFleet.length,
+        availableFleetCount: availableFleet.length,
         startingPrice,
+        startingDailyRate,
         catalog: workshopItems,
+        fleet: workshopFleet,
+        reviews: workshopReviews.slice(0, 5),
         availableSlots,
-        bookedSlotsCount: bookedSlots.length,
+        bookedSlotsCount: workshopBookingsToday.length,
       };
     });
 
-    // Spatial radius filter if lat, lng, and radiusKm are provided
     if (
       parsedLat !== null &&
       parsedLng !== null &&
@@ -138,7 +173,14 @@ const getWorkshops = async (req, res) => {
       );
     }
 
-    // Text search filter (workshop name, city, address, specialty, or catalog item name)
+    if (offersRentals === 'true') {
+      workshops = workshops.filter((w) => w.offersRentals && w.fleetCount > 0);
+    }
+
+    if (offersRepairs === 'true') {
+      workshops = workshops.filter((w) => w.offersRepairs);
+    }
+
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();
       workshops = workshops.filter(
@@ -147,18 +189,20 @@ const getWorkshops = async (req, res) => {
           w.address.toLowerCase().includes(q) ||
           w.city.toLowerCase().includes(q) ||
           w.specialty.toLowerCase().includes(q) ||
-          w.catalog.some((item) => item.name.toLowerCase().includes(q))
+          w.description.toLowerCase().includes(q) ||
+          w.catalog.some((item) => item.name.toLowerCase().includes(q)) ||
+          w.fleet.some((v) =>
+            `${v.make} ${v.model} ${v.category}`.toLowerCase().includes(q)
+          )
       );
     }
 
-    // Specialty filter
     if (specialty && specialty !== 'all') {
-      workshops = workshops.filter(
-        (w) => w.specialty.toLowerCase() === specialty.toLowerCase()
+      workshops = workshops.filter((w) =>
+        w.specialty.toLowerCase().includes(specialty.toLowerCase())
       );
     }
 
-    // Sort by proximity when user coordinates are provided
     if (parsedLat !== null && parsedLng !== null) {
       workshops.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
     }
@@ -195,35 +239,42 @@ const getWorkshopById = async (req, res) => {
     if (!owner || owner.role !== 'business_owner') {
       return res.status(404).json({
         success: false,
-        message: 'Workshop not found.',
+        message: 'Workshop hub not found.',
       });
     }
 
-    const catalog = isMongoConnected
-      ? await ServiceItem.find({ workshop: id }).lean()
-      : memoryStore.serviceItems.filter(
-          (item) => String(item.workshop) === String(id)
-        );
-
-    const bookingsOnDate = isMongoConnected
-      ? await Booking.find({
-          workshop: id,
-          scheduledDate: targetDate,
-          status: { $ne: 'cancelled' },
-        }).lean()
-      : memoryStore.bookings.filter(
-          (b) =>
-            String(b.workshop) === String(id) &&
-            b.scheduledDate === targetDate &&
-            b.status !== 'cancelled'
-        );
-
-    const bookedSlots = bookingsOnDate.map((b) => b.timeSlot);
-    const availableSlots = STANDARD_TIME_SLOTS.filter(
-      (slot) => !bookedSlots.includes(slot)
-    );
+    const [catalog, fleet, bookingsOnDate, reviews] = isMongoConnected
+      ? await Promise.all([
+          ServiceItem.find({ workshop: id }).lean(),
+          RentalVehicle.find({ workshop: id }).lean(),
+          Booking.find({
+            workshop: id,
+            scheduledDate: targetDate,
+            status: { $ne: 'cancelled' },
+          }).lean(),
+          Review.find({ workshopId: id }).sort({ createdAt: -1 }).lean(),
+        ])
+      : [
+          memoryStore.serviceItems.filter((item) => String(item.workshop) === String(id)),
+          (memoryStore.rentalVehicles || []).filter((v) => String(v.workshop) === String(id)),
+          memoryStore.bookings.filter(
+            (b) =>
+              String(b.workshop) === String(id) &&
+              b.scheduledDate === targetDate &&
+              b.status !== 'cancelled'
+          ),
+          (memoryStore.reviews || []).filter((r) => String(r.workshopId) === String(id)),
+        ];
 
     const profile = owner.workshopProfile || {};
+    const bayCount = Number(profile.bayCount) || 4;
+    const slotCounts = {};
+    bookingsOnDate.forEach((b) => {
+      slotCounts[b.timeSlot] = (slotCounts[b.timeSlot] || 0) + 1;
+    });
+    const availableSlots = STANDARD_TIME_SLOTS.filter(
+      (slot) => (slotCounts[slot] || 0) < bayCount
+    );
     const coords =
       profile.location && Array.isArray(profile.location.coordinates)
         ? profile.location.coordinates
@@ -242,9 +293,13 @@ const getWorkshopById = async (req, res) => {
         address: profile.address || '',
         city: profile.city || '',
         openHours: profile.openHours || '08:00 AM - 06:00 PM',
-        bayCount: profile.bayCount || 4,
-        rating: profile.rating || 4.8,
-        reviewCount: profile.reviewCount || 15,
+        bayCount,
+        rating: Number(profile.rating || 4.8),
+        reviewCount: Number(profile.reviewCount || 0),
+        image: profile.image || '/images/workshop-apex.jpg',
+        offersRentals: profile.offersRentals !== false,
+        offersRepairs: profile.offersRepairs !== false,
+        amenities: Array.isArray(profile.amenities) ? profile.amenities : [],
         latitude: Number(coords[1]),
         longitude: Number(coords[0]),
         location: {
@@ -252,8 +307,9 @@ const getWorkshopById = async (req, res) => {
           coordinates: [Number(coords[0]), Number(coords[1])],
         },
         catalog,
+        fleet,
+        reviews,
         availableSlots,
-        bookedSlots,
         allTimeSlots: STANDARD_TIME_SLOTS,
       },
     });
@@ -266,8 +322,7 @@ const getWorkshopById = async (req, res) => {
   }
 };
 
-// PUT /api/workshops/profile
-// Updates Business Owner workshop profile and physical coordinates on the map
+// PUT /api/workshops/profile or PUT /api/workshops/:id
 const updateWorkshopProfile = async (req, res) => {
   try {
     const {
@@ -281,6 +336,10 @@ const updateWorkshopProfile = async (req, res) => {
       city,
       openHours,
       bayCount,
+      image,
+      offersRentals,
+      offersRepairs,
+      amenities,
       latitude,
       longitude,
     } = req.body;
@@ -295,19 +354,13 @@ const updateWorkshopProfile = async (req, res) => {
 
     const { isMongoConnected } = getDbStatus();
 
-    if (isMongoConnected) {
-      const user = await User.findById(targetId);
-      if (!user || user.role !== 'business_owner') {
-        return res.status(404).json({
-          success: false,
-          message: 'Business Owner workshop not found.',
-        });
-      }
-
+    const applyUpdates = (user) => {
       if (ownerName !== undefined) user.name = ownerName;
       if (phone !== undefined) user.phone = phone;
 
-      const currentProfile = user.workshopProfile || {};
+      const currentProfile = user.workshopProfile?.toObject
+        ? user.workshopProfile.toObject()
+        : user.workshopProfile || {};
       const currentCoords =
         currentProfile.location && Array.isArray(currentProfile.location.coordinates)
           ? currentProfile.location.coordinates
@@ -318,14 +371,12 @@ const updateWorkshopProfile = async (req, res) => {
           ? Number(latitude)
           : Number(currentCoords[1]);
       const nextLng =
-        longitude !== undefined &&
-        longitude !== '' &&
-        Number.isFinite(Number(longitude))
+        longitude !== undefined && longitude !== '' && Number.isFinite(Number(longitude))
           ? Number(longitude)
           : Number(currentCoords[0]);
 
       user.workshopProfile = {
-        ...currentProfile.toObject?.() || currentProfile,
+        ...currentProfile,
         workshopName:
           workshopName !== undefined ? workshopName : currentProfile.workshopName,
         description:
@@ -334,32 +385,46 @@ const updateWorkshopProfile = async (req, res) => {
         address: address !== undefined ? address : currentProfile.address,
         city: city !== undefined ? city : currentProfile.city,
         openHours: openHours !== undefined ? openHours : currentProfile.openHours,
-        bayCount:
-          bayCount !== undefined ? Number(bayCount) : currentProfile.bayCount,
+        bayCount: bayCount !== undefined ? Number(bayCount) : currentProfile.bayCount,
+        image: image !== undefined ? image : currentProfile.image,
+        offersRentals:
+          offersRentals !== undefined ? Boolean(offersRentals) : currentProfile.offersRentals,
+        offersRepairs:
+          offersRepairs !== undefined ? Boolean(offersRepairs) : currentProfile.offersRepairs,
+        amenities: Array.isArray(amenities) ? amenities : currentProfile.amenities || [],
         location: {
           type: 'Point',
           coordinates: [nextLng, nextLat],
         },
       };
+    };
 
+    if (isMongoConnected) {
+      const user = await User.findById(targetId);
+      if (!user || user.role !== 'business_owner') {
+        return res.status(404).json({
+          success: false,
+          message: 'Business Owner workshop not found.',
+        });
+      }
+
+      applyUpdates(user);
       await user.save();
 
-      // Update workshopName on existing bookings if changed
       if (workshopName) {
-        await Booking.updateMany(
-          { workshop: targetId },
-          { $set: { workshopName } }
-        );
+        await Promise.all([
+          Booking.updateMany({ workshop: targetId }, { $set: { workshopName } }),
+          RentalBooking.updateMany({ workshop: targetId }, { $set: { workshopName } }),
+        ]);
       }
 
       return res.json({
         success: true,
-        message: 'Workshop profile and map coordinates updated.',
+        message: 'Workshop & Fleet Hub profile updated.',
         user: sanitizeWorkshopUser(user),
       });
     }
 
-    // In-memory store update
     const idx = memoryStore.users.findIndex(
       (u) => String(u._id) === String(targetId) && u.role === 'business_owner'
     );
@@ -370,56 +435,21 @@ const updateWorkshopProfile = async (req, res) => {
       });
     }
 
-    const user = memoryStore.users[idx];
-    if (ownerName !== undefined) user.name = ownerName;
-    if (phone !== undefined) user.phone = phone;
-
-    const currentProfile = user.workshopProfile || {};
-    const currentCoords =
-      currentProfile.location && Array.isArray(currentProfile.location.coordinates)
-        ? currentProfile.location.coordinates
-        : [-73.9851, 40.7589];
-
-    const nextLat =
-      latitude !== undefined && latitude !== '' && Number.isFinite(Number(latitude))
-        ? Number(latitude)
-        : Number(currentCoords[1]);
-    const nextLng =
-      longitude !== undefined &&
-      longitude !== '' &&
-      Number.isFinite(Number(longitude))
-        ? Number(longitude)
-        : Number(currentCoords[0]);
-
-    user.workshopProfile = {
-      ...currentProfile,
-      workshopName:
-        workshopName !== undefined ? workshopName : currentProfile.workshopName,
-      description:
-        description !== undefined ? description : currentProfile.description,
-      specialty: specialty !== undefined ? specialty : currentProfile.specialty,
-      address: address !== undefined ? address : currentProfile.address,
-      city: city !== undefined ? city : currentProfile.city,
-      openHours: openHours !== undefined ? openHours : currentProfile.openHours,
-      bayCount: bayCount !== undefined ? Number(bayCount) : currentProfile.bayCount,
-      location: {
-        type: 'Point',
-        coordinates: [nextLng, nextLat],
-      },
-    };
-
+    applyUpdates(memoryStore.users[idx]);
     if (workshopName) {
       memoryStore.bookings.forEach((b) => {
-        if (String(b.workshop) === String(targetId)) {
-          b.workshopName = workshopName;
-        }
+        if (String(b.workshop) === String(targetId)) b.workshopName = workshopName;
+      });
+      (memoryStore.rentalBookings || []).forEach((r) => {
+        if (String(r.workshop) === String(targetId)) r.workshopName = workshopName;
       });
     }
+    persistMemoryStore();
 
     return res.json({
       success: true,
-      message: 'Workshop profile and map coordinates updated.',
-      user: sanitizeWorkshopUser(user),
+      message: 'Workshop & Fleet Hub profile updated.',
+      user: sanitizeWorkshopUser(memoryStore.users[idx]),
     });
   } catch (error) {
     return res.status(500).json({

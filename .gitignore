@@ -26,6 +26,7 @@ lerna-debug.log*
 .pnpm-debug.log*
 
 # Runtime data & temp files
+backend/data/store.json
 pids
 *.pid
 *.seed

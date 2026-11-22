@@ -1,12 +1,20 @@
 const mongoose = require('mongoose');
 const ServiceItem = require('../models/ServiceItem');
 const User = require('../models/User');
-const { getDbStatus, memoryStore } = require('../config/db');
+const { getDbStatus, memoryStore, persistMemoryStore } = require('../config/db');
 
 // GET /api/services
 const getServiceItems = async (req, res) => {
   try {
-    const { workshopId, category, subCategory, search, maxPrice } = req.query;
+    const {
+      workshopId,
+      category,
+      subCategory,
+      search,
+      maxPrice,
+      lowStockOnly,
+      sort,
+    } = req.query;
     const { isMongoConnected } = getDbStatus();
 
     const rawItems = isMongoConnected
@@ -31,6 +39,7 @@ const getServiceItems = async (req, res) => {
         address: profile.address || '',
         city: profile.city || '',
         rating: profile.rating || 4.8,
+        image: profile.image || '/images/workshop-apex.jpg',
         latitude: Number(coords[1]),
         longitude: Number(coords[0]),
       };
@@ -38,13 +47,25 @@ const getServiceItems = async (req, res) => {
 
     let items = rawItems.map((item) => {
       const wId = String(item.workshop);
+      const threshold = Number(item.lowStockThreshold ?? 10);
+      const stockQty = Number(item.stockQuantity ?? 0);
+      const isLowStock = item.category === 'part' && stockQty <= threshold;
       return {
         ...item,
         _id: String(item._id),
         workshop: wId,
+        lowStockThreshold: threshold,
+        isLowStock,
+        image:
+          item.image ||
+          (item.subCategory === 'Brakes'
+            ? '/images/service-brakes.jpg'
+            : item.subCategory === 'Diagnostics' || item.subCategory === 'Electrical'
+            ? '/images/service-diagnostics.jpg'
+            : '/images/service-oil.jpg'),
         workshopInfo: workshopMap[wId] || {
           _id: wId,
-          workshopName: 'AutoMechanix Partner Garage',
+          workshopName: 'AutoMechanix Partner Hub',
           address: 'Midtown, NY',
           city: 'New York, NY',
           rating: 4.8,
@@ -62,9 +83,12 @@ const getServiceItems = async (req, res) => {
 
     if (subCategory && subCategory !== 'all') {
       items = items.filter(
-        (i) =>
-          (i.subCategory || '').toLowerCase() === subCategory.toLowerCase()
+        (i) => (i.subCategory || '').toLowerCase() === subCategory.toLowerCase()
       );
+    }
+
+    if (lowStockOnly === 'true') {
+      items = items.filter((i) => i.isLowStock);
     }
 
     if (maxPrice !== undefined && maxPrice !== '' && Number.isFinite(Number(maxPrice))) {
@@ -79,13 +103,23 @@ const getServiceItems = async (req, res) => {
           (i.description || '').toLowerCase().includes(q) ||
           (i.sku || '').toLowerCase().includes(q) ||
           (i.subCategory || '').toLowerCase().includes(q) ||
+          (i.supplier || '').toLowerCase().includes(q) ||
           (i.workshopInfo?.workshopName || '').toLowerCase().includes(q)
       );
+    }
+
+    if (sort === 'price_asc') {
+      items.sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (sort === 'price_desc') {
+      items.sort((a, b) => Number(b.price) - Number(a.price));
+    } else if (sort === 'name') {
+      items.sort((a, b) => a.name.localeCompare(b.name));
     }
 
     return res.json({
       success: true,
       count: items.length,
+      lowStockCount: items.filter((i) => i.isLowStock).length,
       items,
     });
   } catch (error) {
@@ -110,8 +144,11 @@ const createServiceItem = async (req, res) => {
       price,
       estimatedDuration = 45,
       stockQuantity = 25,
+      lowStockThreshold = 10,
       inStock = true,
       warrantyMonths = 12,
+      supplier = 'OEM Direct Supply',
+      image,
     } = req.body;
 
     if (!workshop || !name || price === undefined || price === '') {
@@ -135,6 +172,13 @@ const createServiceItem = async (req, res) => {
         ? sku.trim().toUpperCase()
         : `${prefix}-${Math.floor(100 + Math.random() * 900)}`;
 
+    const defaultImg =
+      subCategory === 'Brakes'
+        ? '/images/service-brakes.jpg'
+        : subCategory === 'Diagnostics' || subCategory === 'Electrical'
+        ? '/images/service-diagnostics.jpg'
+        : '/images/service-oil.jpg';
+
     const payload = {
       workshop,
       name: name.trim(),
@@ -143,11 +187,13 @@ const createServiceItem = async (req, res) => {
       sku: generatedSku,
       description: description.trim(),
       price: Number(numericPrice.toFixed(2)),
-      estimatedDuration:
-        category === 'part' ? 0 : Number(estimatedDuration) || 45,
+      estimatedDuration: category === 'part' ? 0 : Number(estimatedDuration) || 45,
       stockQuantity: Number(stockQuantity) >= 0 ? Number(stockQuantity) : 25,
-      inStock: Boolean(inStock) && Number(stockQuantity) > 0,
+      lowStockThreshold: Number(lowStockThreshold) >= 0 ? Number(lowStockThreshold) : 10,
+      inStock: Boolean(inStock) && (category === 'service' || Number(stockQuantity) > 0),
       warrantyMonths: Number(warrantyMonths) || 12,
+      supplier: supplier.trim() || 'OEM Direct Supply',
+      image: image || defaultImg,
     };
 
     const { isMongoConnected } = getDbStatus();
@@ -169,6 +215,7 @@ const createServiceItem = async (req, res) => {
       createdAt: new Date().toISOString(),
     };
     memoryStore.serviceItems.unshift(memItem);
+    persistMemoryStore();
 
     return res.status(201).json({
       success: true,
@@ -209,10 +256,7 @@ const updateServiceItem = async (req, res) => {
     }
 
     if (updates.estimatedDuration !== undefined) {
-      updates.estimatedDuration = Math.max(
-        0,
-        Number(updates.estimatedDuration) || 0
-      );
+      updates.estimatedDuration = Math.max(0, Number(updates.estimatedDuration) || 0);
     }
 
     const { isMongoConnected } = getDbStatus();
@@ -235,9 +279,7 @@ const updateServiceItem = async (req, res) => {
       });
     }
 
-    const idx = memoryStore.serviceItems.findIndex(
-      (i) => String(i._id) === String(id)
-    );
+    const idx = memoryStore.serviceItems.findIndex((i) => String(i._id) === String(id));
     if (idx === -1) {
       return res.status(404).json({
         success: false,
@@ -250,6 +292,7 @@ const updateServiceItem = async (req, res) => {
       ...updates,
       _id: String(id),
     };
+    persistMemoryStore();
 
     return res.json({
       success: true,
@@ -260,6 +303,59 @@ const updateServiceItem = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to update catalog item.',
+      error: error.message,
+    });
+  }
+};
+
+// PATCH /api/services/:id/stock
+const adjustStock = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { delta = 0, setQuantity } = req.body;
+    const { isMongoConnected } = getDbStatus();
+
+    if (isMongoConnected) {
+      const item = await ServiceItem.findById(id);
+      if (!item) {
+        return res.status(404).json({ success: false, message: 'Catalog item not found.' });
+      }
+      const nextQty =
+        setQuantity !== undefined
+          ? Math.max(0, Number(setQuantity) || 0)
+          : Math.max(0, Number(item.stockQuantity || 0) + Number(delta || 0));
+      item.stockQuantity = nextQty;
+      item.inStock = nextQty > 0;
+      await item.save();
+      return res.json({
+        success: true,
+        message: `Stock updated to ${nextQty} units.`,
+        item,
+      });
+    }
+
+    const idx = memoryStore.serviceItems.findIndex((i) => String(i._id) === String(id));
+    if (idx === -1) {
+      return res.status(404).json({ success: false, message: 'Catalog item not found.' });
+    }
+    const item = memoryStore.serviceItems[idx];
+    const nextQty =
+      setQuantity !== undefined
+        ? Math.max(0, Number(setQuantity) || 0)
+        : Math.max(0, Number(item.stockQuantity || 0) + Number(delta || 0));
+    item.stockQuantity = nextQty;
+    item.inStock = nextQty > 0;
+    persistMemoryStore();
+
+    return res.json({
+      success: true,
+      message: `Stock updated to ${nextQty} units.`,
+      item,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to adjust stock.',
       error: error.message,
     });
   }
@@ -286,9 +382,7 @@ const deleteServiceItem = async (req, res) => {
       });
     }
 
-    const idx = memoryStore.serviceItems.findIndex(
-      (i) => String(i._id) === String(id)
-    );
+    const idx = memoryStore.serviceItems.findIndex((i) => String(i._id) === String(id));
     if (idx === -1) {
       return res.status(404).json({
         success: false,
@@ -297,6 +391,7 @@ const deleteServiceItem = async (req, res) => {
     }
 
     memoryStore.serviceItems.splice(idx, 1);
+    persistMemoryStore();
     return res.json({
       success: true,
       message: 'Catalog item deleted.',
@@ -315,5 +410,6 @@ module.exports = {
   getServiceItems,
   createServiceItem,
   updateServiceItem,
+  adjustStock,
   deleteServiceItem,
 };
