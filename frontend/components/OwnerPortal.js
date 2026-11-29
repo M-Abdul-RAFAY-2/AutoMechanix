@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
 import LocalityMap from './LocalityMap';
+import BrandLogo from './BrandLogo';
 
 const getDateOffsetStr = (offsetDays = 0) => {
   const d = new Date();
@@ -44,7 +45,9 @@ const getDateOffsetStr = (offsetDays = 0) => {
 const VEHICLE_IMAGES = [
   { label: 'Luxury Sedan', value: '/images/car-sedan.jpg' },
   { label: 'Luxury SUV', value: '/images/car-suv.jpg' },
-  { label: 'Electric SUV', value: '/images/car-ev.jpg' },
+  { label: 'Sportback Performance SUV', value: '/images/car-sport-suv.jpg' },
+  { label: 'Electric Crossover SUV', value: '/images/car-ev.jpg' },
+  { label: 'Electric Fastback Compact', value: '/images/car-compact.jpg' },
   { label: 'Pickup Truck', value: '/images/car-truck.jpg' },
   { label: 'Sports Coupe', value: '/images/car-coupe.jpg' },
   { label: 'Cargo / Utility Van', value: '/images/car-van.jpg' },
@@ -53,7 +56,7 @@ const VEHICLE_IMAGES = [
 const HUB_IMAGES = [
   { label: 'Apex Modern Bays', value: '/images/workshop-apex.jpg' },
   { label: 'EV Mobility Center', value: '/images/workshop-volt.jpg' },
-  { label: 'Showroom & Lifts', value: '/images/workshop-ironworks.jpg' },
+  { label: 'Brooklyn Brick Alignment Bay', value: '/images/workshop-ironworks.jpg' },
   { label: 'Express Service Hub', value: '/images/workshop-hudson.jpg' },
 ];
 
@@ -61,6 +64,9 @@ const SERVICE_IMAGES = [
   { label: 'Oil & Maintenance', value: '/images/service-oil.jpg' },
   { label: 'Brakes & Rotors', value: '/images/service-brakes.jpg' },
   { label: 'Computer Diagnostics', value: '/images/service-diagnostics.jpg' },
+  { label: 'Laser Alignment & Tires', value: '/images/service-tires.jpg' },
+  { label: 'Cabin & Intake Filters', value: '/images/service-filters.jpg' },
+  { label: 'AGM Battery & Electrical', value: '/images/service-battery.jpg' },
 ];
 
 const STATUS_BADGE = {
@@ -832,20 +838,23 @@ export default function OwnerPortal({
       {activeTab === 'overview' && (
         <div className="space-y-6">
           {/* Hub Visual Banner */}
-          <div className="relative rounded-2xl overflow-hidden bg-slate-950 text-white shadow-card">
+          <div className="relative rounded-2xl overflow-hidden bg-obsidian-950 text-white shadow-floating border border-white/5">
             <img
               src={activeWorkshop?.image || '/images/workshop-apex.jpg'}
               alt={activeWorkshop?.workshopName}
               className="absolute inset-0 w-full h-full object-cover opacity-35"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/40" />
+            <div className="absolute inset-0 bg-gradient-to-r from-obsidian-950 via-obsidian-950/90 to-obsidian-950/40" />
             <div className="relative z-10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-semibold">
-                  <Sparkles className="w-3 h-3" />
-                  <span>Hub Online • {activeWorkshop?.openHours}</span>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <BrandLogo variant="mark" size="xs" />
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-semibold">
+                    <Sparkles className="w-3 h-3" />
+                    <span>Hub Online • {activeWorkshop?.openHours}</span>
+                  </div>
                 </div>
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight">
                   {activeWorkshop?.workshopName}
                 </h1>
                 <p className="text-xs text-slate-300 flex items-center gap-1.5">
@@ -2959,8 +2968,11 @@ export default function OwnerPortal({
       {isNewOrderOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
           <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden my-6">
-            <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
-              <h3 className="text-sm font-bold">Create Walk-In / Manual Work Order</h3>
+            <div className="px-5 py-4 bg-obsidian-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <BrandLogo variant="mark" size="xs" />
+                <h3 className="text-sm font-display font-bold">Create Walk-In / Manual Work Order</h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsNewOrderOpen(false)}
@@ -3125,15 +3137,18 @@ export default function OwnerPortal({
       {dviBooking && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
           <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden my-6">
-            <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold">
-                  Digital Vehicle Inspection &amp; Estimate — {dviBooking.bookingCode}
-                </h3>
-                <p className="text-[11px] text-slate-300">
-                  {dviBooking.vehicleDetails?.year} {dviBooking.vehicleDetails?.make}{' '}
-                  {dviBooking.vehicleDetails?.model} • {dviBooking.customerName}
-                </p>
+            <div className="px-5 py-4 bg-obsidian-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <BrandLogo variant="mark" size="xs" />
+                <div>
+                  <h3 className="text-sm font-display font-bold">
+                    Digital Vehicle Inspection &amp; Estimate — {dviBooking.bookingCode}
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    {dviBooking.vehicleDetails?.year} {dviBooking.vehicleDetails?.make}{' '}
+                    {dviBooking.vehicleDetails?.model} • {dviBooking.customerName}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

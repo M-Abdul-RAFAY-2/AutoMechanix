@@ -10,6 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
+import BrandLogo from './BrandLogo';
 
 export function InvoiceModal({ isOpen, onClose, type = 'repair', record }) {
   if (!isOpen || !record) return null;
@@ -19,10 +20,10 @@ export function InvoiceModal({ isOpen, onClose, type = 'repair', record }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="relative w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden my-6">
-        <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between no-print">
-          <div className="flex items-center gap-2">
-            {isRental ? <Car className="w-4 h-4 text-blue-400" /> : <Wrench className="w-4 h-4 text-blue-400" />}
-            <span className="text-sm font-bold">
+        <div className="px-6 py-4 bg-obsidian-950 text-white flex items-center justify-between no-print">
+          <div className="flex items-center gap-2.5">
+            <BrandLogo variant="mark" size="xs" />
+            <span className="text-sm font-display font-bold">
               {isRental ? 'Vehicle Rental Agreement & Receipt' : 'Certified Repair Work Order Invoice'}
             </span>
           </div>
@@ -48,13 +49,16 @@ export function InvoiceModal({ isOpen, onClose, type = 'repair', record }) {
         <div id="printable-invoice" className="p-6 sm:p-8 space-y-6 text-xs text-slate-800">
           {/* Top Brand & Code */}
           <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-slate-200">
-            <div>
-              <div className="text-lg font-bold text-slate-900">
+            <div className="space-y-2">
+              <BrandLogo
+                variant="full"
+                theme="light"
+                size="sm"
+                subtitle="Certified Mobility & Repair Network"
+              />
+              <div className="text-base font-display font-bold text-slate-900">
                 {record.workshopName || 'AutoMechanix Mobility & Repair Hub'}
               </div>
-              <p className="text-slate-500 mt-0.5">
-                AutoMechanix OS Verified Digital Record
-              </p>
             </div>
             <div className="text-left sm:text-right">
               <div className="font-mono text-base font-bold text-slate-900">

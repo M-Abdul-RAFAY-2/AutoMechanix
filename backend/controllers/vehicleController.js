@@ -247,7 +247,7 @@ const createVehicle = async (req, res) => {
       Truck: '/images/car-truck.jpg',
       Sports: '/images/car-coupe.jpg',
       Van: '/images/car-van.jpg',
-      Compact: '/images/car-sedan.jpg',
+      Compact: '/images/car-compact.jpg',
     };
 
     const parsedMileage = Math.max(0, Number(mileage) || 0);

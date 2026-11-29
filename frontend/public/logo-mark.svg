@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="hexOuterM" x1="10" y1="4" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="48%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="hexInnerM" x1="14" y1="8" x2="50" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111C33"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="steelM" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="55%" stop-color="#CBD5E1"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3L57 17.4V46.6L32 61L7 46.6V17.4L32 3Z" fill="url(#hexOuterM)"/>
+  <path d="M32 7.5L53 19.6V44.4L32 56.5L11 44.4V19.6L32 7.5Z" fill="url(#hexInnerM)"/>
+  <circle cx="32" cy="32" r="14.5" stroke="#3B82F6" stroke-width="3.4"/>
+  <path d="M18.5 31.5H45.5L38.5 36H25.5L18.5 31.5Z" fill="url(#steelM)"/>
+  <circle cx="32" cy="31.5" r="4.6" fill="url(#steelM)"/>
+  <circle cx="32" cy="31.5" r="2" fill="#2563EB"/>
+  <rect x="29.4" y="34.5" width="5.2" height="14.5" rx="2.4" fill="url(#steelM)"/>
+  <rect x="30.8" y="38.5" width="2.4" height="7" rx="1.2" fill="#2563EB"/>
+</svg>

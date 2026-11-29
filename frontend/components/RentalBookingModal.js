@@ -14,6 +14,7 @@ import {
   Check,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
+import BrandLogo from './BrandLogo';
 
 const getDateOffsetStr = (days = 0) => {
   const d = new Date();
@@ -172,10 +173,13 @@ export default function RentalBookingModal({
             className="w-full h-full object-cover opacity-80"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
+          <div className="absolute top-3.5 left-4 z-10">
+            <BrandLogo variant="compact" theme="dark" size="sm" showBadge={false} />
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-3.5 right-3.5 p-2 rounded-xl bg-slate-950/60 hover:bg-slate-950 text-white backdrop-blur transition-colors"
+            className="absolute top-3.5 right-3.5 p-2 rounded-xl bg-obsidian-950/65 hover:bg-obsidian-950 text-white backdrop-blur transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

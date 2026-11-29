@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import BrandLogo from './BrandLogo';
 import {
   Wrench,
   Calendar,
@@ -156,23 +157,16 @@ export default function Navbar({
     : [];
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full justify-between bg-slate-950 text-slate-100 select-none">
+    <div className="flex flex-col h-full justify-between bg-obsidian-950 text-slate-100 select-none border-r border-white/5">
       {/* Top Brand & Primary CTA */}
       <div className="p-4 space-y-5 overflow-y-auto">
-        <div className="flex items-center justify-between px-1.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-md shadow-blue-600/30">
-              <Wrench className="w-4 h-4 stroke-[2.2]" />
-            </div>
-            <div className="leading-tight min-w-0">
-              <span className="font-bold text-sm tracking-tight text-white block truncate">
-                AutoMechanix OS
-              </span>
-              <span className="text-[11px] text-slate-400 block truncate">
-                {isOwner ? 'Fleet & Repair Hub' : 'Customer Mobility'}
-              </span>
-            </div>
-          </div>
+        <div className="flex items-center justify-between px-1">
+          <BrandLogo
+            variant="full"
+            theme="dark"
+            size="md"
+            subtitle={isOwner ? 'Fleet & Repair Hub' : 'Customer Mobility'}
+          />
 
           <button
             type="button"
@@ -193,7 +187,7 @@ export default function Navbar({
                 setMobileMenuOpen(false);
                 onQuickAction();
               }}
-              className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm shadow-blue-900/40"
+              className="w-full py-2.5 px-3 btn-brand text-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{isOwner ? 'New Work Order' : 'Book Repair Service'}</span>
@@ -206,9 +200,9 @@ export default function Navbar({
                 setMobileMenuOpen(false);
                 onSecondaryAction();
               }}
-              className="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-100 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-100 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
             >
-              <Car className="w-3.5 h-3.5 text-blue-400" />
+              <Car className="w-3.5 h-3.5 text-brand-400" />
               <span>{isOwner ? 'Add Fleet Vehicle' : 'Browse Rental Fleet'}</span>
             </button>
           )}
@@ -311,23 +305,27 @@ export default function Navbar({
       {/* STICKY TOP DASHBOARD HEADER (ALL SCREEN SIZES: MOBILE, TABLET & DESKTOP!) */}
       <header className="sticky top-0 z-30 lg:pl-64 bg-white/92 backdrop-blur-md border-b border-slate-200/90 shadow-subtle">
         <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-          {/* Left: Mobile Drawer Button + Sticky Context Title */}
+          {/* Left: Mobile Drawer Button + Brand Mark + Sticky Context Title */}
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              className="lg:hidden p-2 -ml-1.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100"
               aria-label="Open navigation sidebar"
             >
               <Menu className="w-5 h-5" />
             </button>
 
+            <div className="lg:hidden shrink-0">
+              <BrandLogo variant="mark" size="sm" />
+            </div>
+
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                <h2 className="font-display font-bold text-sm sm:text-base text-slate-950 truncate">
                   {pageTitle || activeNavItem?.label || 'AutoMechanix OS'}
                 </h2>
-                <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
+                <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200/80">
                   {isOwner ? 'Business Hub' : 'Customer'}
                 </span>
               </div>
@@ -515,15 +513,16 @@ export default function Navbar({
             <button
               type="button"
               onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
-              className="hidden sm:flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 transition-colors"
+              className="hidden sm:flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 transition-colors"
               title="Open Profile Settings"
             >
-              <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[11px] font-bold">
-                {isOwner ? (
-                  <Building2 className="w-3.5 h-3.5" />
-                ) : (
-                  <User className="w-3.5 h-3.5" />
-                )}
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-600 text-white flex items-center justify-center text-[11px] font-bold shadow-subtle">
+                {(currentUser?.name || 'U')
+                  .split(' ')
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
               </div>
               <span className="text-xs font-semibold text-slate-800 max-w-[110px] truncate">
                 {currentUser?.name?.split(' ')[0]}

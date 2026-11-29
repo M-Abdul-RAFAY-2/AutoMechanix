@@ -441,7 +441,7 @@ const createInitialSeedData = () => {
       dailyRate: 92,
       weeklyRate: 560,
       securityDeposit: 250,
-      image: '/images/car-sedan.jpg',
+      image: '/images/car-compact.jpg',
       features: ['Google Built-In', 'Harman Kardon Audio', 'AWD', 'Heat Pump', 'Pixel LED'],
       status: 'available',
       fuelLevel: 88,
@@ -501,7 +501,7 @@ const createInitialSeedData = () => {
       dailyRate: 124,
       weeklyRate: 745,
       securityDeposit: 350,
-      image: '/images/car-suv.jpg',
+      image: '/images/car-sport-suv.jpg',
       features: ['Turbo V6', 'Air Suspension', 'Carbon Atlas Inlays', 'Apple CarPlay', 'AWD'],
       status: 'inspection_due',
       fuelLevel: 72,
@@ -582,7 +582,7 @@ const createInitialSeedData = () => {
       inStock: true,
       warrantyMonths: 12,
       supplier: 'Apex Service Bay',
-      image: '/images/service-oil.jpg',
+      image: '/images/service-filters.jpg',
       isPopular: false,
     },
     {
@@ -717,7 +717,7 @@ const createInitialSeedData = () => {
       inStock: true,
       warrantyMonths: 12,
       supplier: 'Volt & Torque Bay',
-      image: '/images/service-oil.jpg',
+      image: '/images/service-filters.jpg',
       isPopular: false,
     },
     {
@@ -736,7 +736,7 @@ const createInitialSeedData = () => {
       inStock: true,
       warrantyMonths: 36,
       supplier: 'EnerSys Odyssey',
-      image: '/images/service-diagnostics.jpg',
+      image: '/images/service-battery.jpg',
       isPopular: false,
     },
 
@@ -776,7 +776,7 @@ const createInitialSeedData = () => {
       inStock: true,
       warrantyMonths: 12,
       supplier: 'Ironworks Alignment Rack',
-      image: '/images/service-brakes.jpg',
+      image: '/images/service-tires.jpg',
       isPopular: true,
     },
     {
@@ -1487,10 +1487,14 @@ const seedOrUpgradeMongo = async () => {
       }
     }
 
-    // Upgrade existing seeded ServiceItems with images, supplier, & lowStockThreshold
+    // Upgrade existing seeded ServiceItems with dedicated images, supplier, & lowStockThreshold
     for (const seedItem of seed.serviceItems) {
       const existingItem = await ServiceItem.findById(seedItem._id);
-      if (existingItem && existingItem.supplier === 'OEM Direct Supply') {
+      if (
+        existingItem &&
+        (existingItem.supplier === 'OEM Direct Supply' ||
+          existingItem.image !== seedItem.image)
+      ) {
         existingItem.image = seedItem.image;
         existingItem.lowStockThreshold = seedItem.lowStockThreshold;
         existingItem.supplier = seedItem.supplier;
@@ -1499,6 +1503,15 @@ const seedOrUpgradeMongo = async () => {
           existingItem.stockQuantity = seedItem.stockQuantity;
         }
         await existingItem.save();
+      }
+    }
+
+    // Upgrade existing seeded RentalVehicles with dedicated unique photos
+    for (const seedVeh of seed.rentalVehicles) {
+      const existingVeh = await RentalVehicle.findById(seedVeh._id);
+      if (existingVeh && existingVeh.image !== seedVeh.image) {
+        existingVeh.image = seedVeh.image;
+        await existingVeh.save();
       }
     }
 

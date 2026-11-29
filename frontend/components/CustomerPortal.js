@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import LocalityMap from './LocalityMap';
 import { apiRequest } from './apiClient';
+import BrandLogo from './BrandLogo';
 
 const getDateOffsetStr = (days = 0) => {
   const d = new Date();
@@ -450,21 +451,24 @@ export default function CustomerPortal({
       {activeTab === 'discover' && (
         <div className="space-y-6">
           {/* Engaging Visual Hero Banner */}
-          <div className="relative rounded-2xl overflow-hidden bg-slate-950 text-white shadow-card">
+          <div className="relative rounded-2xl overflow-hidden bg-obsidian-950 text-white shadow-floating border border-white/5">
             <img
               src="/images/hero-hub.jpg"
               alt="AutoMechanix Fleet & Repair Hub"
-              className="absolute inset-0 w-full h-full object-cover opacity-40"
+              className="absolute inset-0 w-full h-full object-cover opacity-35"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/85 to-slate-950/30" />
+            <div className="absolute inset-0 bg-gradient-to-r from-obsidian-950 via-obsidian-950/90 to-obsidian-950/35" />
 
             <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div className="space-y-2.5 max-w-xl">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-[11px] font-semibold">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Welcome back, {currentUser?.name}</span>
+              <div className="space-y-3 max-w-xl">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <BrandLogo variant="mark" size="xs" />
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-500/20 border border-brand-400/30 text-blue-200 text-[11px] font-semibold">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Welcome back, {currentUser?.name}</span>
+                  </div>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">
+                <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight leading-tight">
                   Your Vehicle Rental &amp; Certified Repair Command Center
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
@@ -2002,7 +2006,52 @@ export default function CustomerPortal({
           TAB 5: MY GARAGE & DRIVER PROFILE
           ===================================================================== */}
       {activeTab === 'garage' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          {/* Executive Private Garage Banner */}
+          <div className="relative rounded-2xl overflow-hidden bg-obsidian-950 text-white shadow-card border border-white/5">
+            <img
+              src="/images/garage-banner.jpg"
+              alt="Personal Vehicle Garage"
+              className="absolute inset-0 w-full h-full object-cover opacity-40"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-obsidian-950 via-obsidian-950/85 to-obsidian-950/30" />
+            <div className="relative z-10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-brand-500/20 border border-brand-400/30 text-blue-200 text-[11px] font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{dlNumber ? 'Driver License Verified' : 'Complete License Verification'}</span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight">
+                  {currentUser?.name}&apos;s Personal Garage &amp; Driver Profile
+                </h1>
+                <p className="text-xs text-slate-300">
+                  Manage {garageVehicles.length} saved {garageVehicles.length === 1 ? 'vehicle' : 'vehicles'} for 1-click bay maintenance and verified instant rental check-out.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingGarageIndex(null);
+                  setGarageForm({
+                    make: '',
+                    model: '',
+                    year: 2024,
+                    licensePlate: '',
+                    vin: '',
+                    color: '',
+                    mileage: 15000,
+                  });
+                  setAddingGarageCar(true);
+                }}
+                className="btn-brand px-4 py-2.5 text-xs shrink-0 self-start sm:self-auto"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Vehicle</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Contact & Driver's License Card */}
           <div className="xl:col-span-5 p-5 rounded-2xl bg-white border border-slate-200 shadow-card space-y-4">
             <div className="flex items-center justify-between">
@@ -2301,6 +2350,7 @@ export default function CustomerPortal({
               ))}
             </div>
           </div>
+        </div>
         </div>
       )}
     </div>

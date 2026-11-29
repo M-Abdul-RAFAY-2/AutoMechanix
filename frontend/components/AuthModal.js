@@ -21,6 +21,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
+import BrandLogo from './BrandLogo';
 
 export default function AuthModal({ onAuthSuccess }) {
   const [selectedPortalRole, setSelectedPortalRole] = useState('customer');
@@ -226,27 +227,22 @@ export default function AuthModal({ onAuthSuccess }) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 grid grid-cols-1 lg:grid-cols-12">
       {/* Left Visual Brand Showcase */}
-      <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 relative bg-slate-950 text-white flex-col justify-between p-10 overflow-hidden">
+      <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 relative bg-obsidian-950 text-white flex-col justify-between p-10 overflow-hidden">
         <img
           src="/images/hero-hub.jpg"
           alt="AutoMechanix Modern Rental Fleet and Repair Hub"
-          className="absolute inset-0 w-full h-full object-cover opacity-45 scale-105"
+          className="absolute inset-0 w-full h-full object-cover opacity-40 scale-105"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/40" />
+        <div className="absolute inset-0 bg-gradient-to-t from-obsidian-950 via-obsidian-950/80 to-obsidian-950/45" />
 
         {/* Brand Header */}
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-600/30">
-            <Wrench className="w-5 h-5" />
-          </div>
-          <div>
-            <span className="font-bold text-base tracking-tight block">
-              AutoMechanix OS
-            </span>
-            <span className="text-[11px] text-slate-300 tracking-wide uppercase">
-              Vehicle Rental &amp; Repair Suite
-            </span>
-          </div>
+        <div className="relative z-10 flex items-center justify-between">
+          <BrandLogo
+            variant="full"
+            theme="dark"
+            size="lg"
+            subtitle="Vehicle Rental & Repair Suite"
+          />
         </div>
 
         {/* Middle Feature Highlights */}
@@ -266,7 +262,24 @@ export default function AuthModal({ onAuthSuccess }) {
             loaners, and live bay tracking.
           </p>
 
-          <div className="grid grid-cols-2 gap-3 pt-2">
+          {/* Subtle Metallic Brand Crest Preview */}
+          <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
+            <img
+              src="/images/brand-emblem.jpg"
+              alt="AutoMechanix Signature Metallic Crest"
+              className="w-16 h-11 rounded-xl object-cover border border-white/15 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-display font-semibold text-white">
+                Precision Mobility &amp; Service Standard
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                Verified workshops, multi-point DVI inspections, and instant fleet dispatch.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
             <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/10">
               <div className="flex items-center gap-2 text-blue-300 text-xs font-semibold">
                 <Car className="w-4 h-4" />
@@ -309,14 +322,9 @@ export default function AuthModal({ onAuthSuccess }) {
       {/* Right Authentication Area */}
       <div className="lg:col-span-7 xl:col-span-7 flex flex-col justify-between min-h-screen bg-white">
         {/* Top Mobile/Desktop Header */}
-        <header className="h-16 border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 lg:hidden">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white">
-              <Wrench className="w-4 h-4" />
-            </div>
-            <span className="font-bold text-sm tracking-tight text-slate-900">
-              AutoMechanix OS
-            </span>
+        <header className="h-16 border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between bg-white/95 backdrop-blur">
+          <div className="lg:hidden">
+            <BrandLogo variant="compact" theme="light" size="sm" />
           </div>
 
           <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500">
@@ -324,7 +332,7 @@ export default function AuthModal({ onAuthSuccess }) {
             <span>Encrypted JWT Session • Role-Isolated Portals</span>
           </div>
 
-          <div className="text-xs font-medium text-slate-600">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 border border-brand-200/70 text-[11px] font-semibold">
             {selectedPortalRole === 'business_owner'
               ? 'Business Hub Portal'
               : 'Customer Mobility Portal'}

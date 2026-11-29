@@ -13,6 +13,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
+import BrandLogo from './BrandLogo';
 
 const getDateOffsetStr = (days = 0) => {
   const d = new Date();
@@ -232,13 +233,11 @@ export default function BookingModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:p-4 overflow-y-auto">
       <div className="relative w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-floating overflow-hidden my-6">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between">
+        <div className="px-6 py-4 bg-obsidian-950 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center">
-              <Wrench className="w-4 h-4" />
-            </div>
+            <BrandLogo variant="mark" size="sm" />
             <div>
-              <h2 className="text-base font-bold">Schedule Repair &amp; Service Bay</h2>
+              <h2 className="text-base font-display font-bold">Schedule Repair &amp; Service Bay</h2>
               <p className="text-xs text-slate-300">
                 Choose services, reserve your lift time, and optionally add a courtesy loaner car
               </p>

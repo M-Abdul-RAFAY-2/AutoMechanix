@@ -175,7 +175,13 @@ const createServiceItem = async (req, res) => {
     const defaultImg =
       subCategory === 'Brakes'
         ? '/images/service-brakes.jpg'
-        : subCategory === 'Diagnostics' || subCategory === 'Electrical'
+        : subCategory === 'Tires & Suspension'
+        ? '/images/service-tires.jpg'
+        : subCategory === 'Filters & Fluids'
+        ? '/images/service-filters.jpg'
+        : subCategory === 'Electrical'
+        ? '/images/service-battery.jpg'
+        : subCategory === 'Diagnostics'
         ? '/images/service-diagnostics.jpg'
         : '/images/service-oil.jpg';
 

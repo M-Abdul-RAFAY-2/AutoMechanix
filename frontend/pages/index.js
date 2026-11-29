@@ -411,7 +411,7 @@ export default function HomePage() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs font-medium text-slate-500">
+      <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center text-xs font-medium text-slate-500">
         Loading AutoMechanix OS...
       </div>
     );
@@ -474,7 +474,7 @@ export default function HomePage() {
     : CUSTOMER_TAB_META[customerTab] || CUSTOMER_TAB_META.discover;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-[#F6F8FC] text-slate-900">
       {/* Persistent Carbon Sidebar + Always-Sticky Top Dashboard Header */}
       <Navbar
         currentUser={currentUser}
