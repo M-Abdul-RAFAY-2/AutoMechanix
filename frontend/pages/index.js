@@ -114,8 +114,21 @@ export default function HomePage() {
     target: null,
   });
 
-  // Restore session on mount
+  // Restore session on mount (supports prototype client-side login without backend)
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const demoUserRaw = window.localStorage.getItem('automechanix_demo_user');
+      if (demoUserRaw) {
+        try {
+          setCurrentUser(JSON.parse(demoUserRaw));
+          setAuthChecked(true);
+          return;
+        } catch {
+          window.localStorage.removeItem('automechanix_demo_user');
+        }
+      }
+    }
+
     const token =
       typeof window !== 'undefined'
         ? window.localStorage.getItem('automechanix_token')
@@ -208,6 +221,7 @@ export default function HomePage() {
   const handleSignOut = () => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem('automechanix_token');
+      window.localStorage.removeItem('automechanix_demo_user');
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
     setExternalSearchHint(null);

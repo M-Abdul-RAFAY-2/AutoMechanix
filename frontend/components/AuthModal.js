@@ -23,17 +23,94 @@ import {
 import { apiRequest } from './apiClient';
 import BrandLogo from './BrandLogo';
 
+const PROTOTYPE_ACCOUNTS = {
+  customer: {
+    _id: '673200000000000000000201',
+    name: 'Alex Mercer',
+    email: 'alex.mercer@customer.io',
+    role: 'customer',
+    phone: '+1 (917) 555-0420',
+    driverLicense: {
+      number: 'NY-849-201-773',
+      state: 'NY',
+      expiryDate: '2029-08-15',
+      verified: true,
+    },
+    workshopProfile: {},
+    vehicleInfo: {
+      make: 'Honda',
+      model: 'Civic Touring',
+      year: 2023,
+      licensePlate: 'NY-KXZ-4821',
+    },
+    savedVehicles: [
+      {
+        _id: '673200000000000000000901',
+        make: 'Honda',
+        model: 'Civic Touring',
+        year: 2023,
+        licensePlate: 'NY-KXZ-4821',
+        vin: '2HGFE2F59PH512840',
+        color: 'Sonic Gray Pearl',
+        mileage: 14200,
+        lastServiceDate: '2026-08-14',
+      },
+    ],
+  },
+  business_owner: {
+    _id: '673200000000000000000101',
+    name: 'Marcus Vance',
+    email: 'marcus@apexauto.io',
+    role: 'business_owner',
+    phone: '+1 (212) 555-0148',
+    driverLicense: {},
+    workshopProfile: {
+      workshopName: 'Apex Precision Auto & Fleet Hub',
+      description:
+        'ASE-Certified master repair bays & executive vehicle rental hub in Midtown West. Digital multi-point inspections, courtesy loaner fleet, and rapid turnaround.',
+      specialty: 'General Repair & Executive Rentals',
+      address: "418 W 42nd St, Hell's Kitchen",
+      city: 'New York, NY',
+      openHours: '07:30 AM - 07:00 PM',
+      bayCount: 5,
+      rating: 4.9,
+      reviewCount: 144,
+      isVerified: true,
+      image: '/images/workshop-apex.jpg',
+      offersRentals: true,
+      offersRepairs: true,
+      amenities: [
+        'Courtesy Loaner Fleet',
+        'Digital DVI Reports',
+        '24/7 Key Drop',
+        'Wi-Fi Lounge',
+      ],
+      location: {
+        type: 'Point',
+        coordinates: [-73.9934, 40.7589],
+      },
+    },
+    vehicleInfo: {},
+    savedVehicles: [],
+  },
+};
+
+const HARDCODED_PASSWORD = 'password123';
+
 export default function AuthModal({ onAuthSuccess }) {
   const [selectedPortalRole, setSelectedPortalRole] = useState('customer');
   // 'login' | 'register' | 'forgot'
   const [authMode, setAuthMode] = useState('login');
 
-  const [demoAccounts, setDemoAccounts] = useState([]);
-  const [showDemoTray, setShowDemoTray] = useState(false);
+  const [demoAccounts, setDemoAccounts] = useState([
+    PROTOTYPE_ACCOUNTS.customer,
+    PROTOTYPE_ACCOUNTS.business_owner,
+  ]);
+  const [showDemoTray, setShowDemoTray] = useState(true);
 
-  // Clean empty login state — realistic placeholders instead of gimmicky pre-filled credentials
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  // Pre-populated hardcoded credentials for direct prototype showcase login
+  const [email, setEmail] = useState(PROTOTYPE_ACCOUNTS.customer.email);
+  const [password, setPassword] = useState(HARDCODED_PASSWORD);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -73,12 +150,21 @@ export default function AuthModal({ onAuthSuccess }) {
       .catch(() => {});
   }, []);
 
+  const completePrototypeLogin = (userObj) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('automechanix_demo_user', JSON.stringify(userObj));
+      window.localStorage.setItem('automechanix_token', 'prototype-demo-token');
+    }
+    onAuthSuccess(userObj);
+  };
+
   const handleSelectPortalRole = (role) => {
     setSelectedPortalRole(role);
     setErrorMsg('');
     setSuccessMsg('');
-    setEmail('');
-    setPassword('');
+    const preset = PROTOTYPE_ACCOUNTS[role] || PROTOTYPE_ACCOUNTS.customer;
+    setEmail(preset.email);
+    setPassword(HARDCODED_PASSWORD);
     setConfirmPassword('');
   };
 
@@ -86,10 +172,14 @@ export default function AuthModal({ onAuthSuccess }) {
     setAuthMode(nextMode);
     setErrorMsg('');
     setSuccessMsg('');
-    setPassword('');
     setConfirmPassword('');
     if (nextMode === 'register') {
       setEmail('');
+      setPassword('');
+    } else if (nextMode === 'login') {
+      const preset = PROTOTYPE_ACCOUNTS[selectedPortalRole] || PROTOTYPE_ACCOUNTS.customer;
+      setEmail(preset.email);
+      setPassword(HARDCODED_PASSWORD);
     }
   };
 
@@ -111,35 +201,17 @@ export default function AuthModal({ onAuthSuccess }) {
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!email.trim() || !password) {
-      setErrorMsg('Please enter both your email address and password.');
-      return;
-    }
+    const preset = PROTOTYPE_ACCOUNTS[selectedPortalRole] || PROTOTYPE_ACCOUNTS.customer;
+    const normalizedEmail = (email.trim() || preset.email).toLowerCase();
+    const matchedDemo = demoAccounts.find(
+      (acc) => acc.email?.toLowerCase() === normalizedEmail
+    );
 
-    setLoading(true);
-    try {
-      const res = await apiRequest('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: email.trim(),
-          password,
-          expectedRole: selectedPortalRole,
-        }),
-      });
-      if (typeof window !== 'undefined' && res.token) {
-        if (rememberMe) {
-          window.localStorage.setItem('automechanix_token', res.token);
-        } else {
-          window.sessionStorage.setItem('automechanix_token', res.token);
-          window.localStorage.setItem('automechanix_token', res.token);
-        }
-      }
-      onAuthSuccess(res.user);
-    } catch (err) {
-      setErrorMsg(err.message || 'Authentication failed. Check your credentials.');
-    } finally {
-      setLoading(false);
-    }
+    const demoUser = matchedDemo
+      ? { ...preset, ...matchedDemo, role: selectedPortalRole }
+      : { ...preset, email: normalizedEmail };
+
+    completePrototypeLogin(demoUser);
   };
 
   const handleRegisterSubmit = async (e) => {
@@ -156,42 +228,38 @@ export default function AuthModal({ onAuthSuccess }) {
       return;
     }
 
-    setLoading(true);
-    try {
-      const res = await apiRequest('/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          password,
-          role: selectedPortalRole,
-          phone: phone.trim(),
-          driverLicenseNumber: driverLicenseNumber.trim(),
-          driverLicenseState: driverLicenseState.trim(),
-          workshopName: workshopName.trim(),
-          specialty: specialty.trim(),
-          address: address.trim(),
-          city: city.trim(),
-          bayCount: Number(bayCount) || 4,
-          offersRentals,
-          offersRepairs,
-          latitude: Number(latitude),
-          longitude: Number(longitude),
-          vehicleMake: vehicleMake.trim() || 'Toyota',
-          vehicleModel: vehicleModel.trim() || 'Camry',
-          vehicleYear: Number(vehicleYear) || 2023,
-          licensePlate: licensePlate.trim(),
-        }),
-      });
-      if (typeof window !== 'undefined' && res.token) {
-        window.localStorage.setItem('automechanix_token', res.token);
-      }
-      onAuthSuccess(res.user);
-    } catch (err) {
-      setErrorMsg(err.message || 'Registration failed.');
-    } finally {
-      setLoading(false);
-    }
+    const preset = PROTOTYPE_ACCOUNTS[selectedPortalRole] || PROTOTYPE_ACCOUNTS.customer;
+    const isOwnerRole = selectedPortalRole === 'business_owner';
+    const customUser = {
+      ...preset,
+      name: name.trim() || preset.name,
+      email: email.trim().toLowerCase() || preset.email,
+      phone: phone.trim() || preset.phone,
+      role: selectedPortalRole,
+      ...(isOwnerRole
+        ? {
+            workshopProfile: {
+              ...preset.workshopProfile,
+              workshopName: workshopName.trim() || preset.workshopProfile.workshopName,
+              specialty: specialty.trim() || preset.workshopProfile.specialty,
+              address: address.trim() || preset.workshopProfile.address,
+              city: city.trim() || preset.workshopProfile.city,
+              bayCount: Number(bayCount) || preset.workshopProfile.bayCount,
+              offersRentals,
+              offersRepairs,
+            },
+          }
+        : {
+            vehicleInfo: {
+              make: vehicleMake.trim() || preset.vehicleInfo.make,
+              model: vehicleModel.trim() || preset.vehicleInfo.model,
+              year: Number(vehicleYear) || preset.vehicleInfo.year,
+              licensePlate: licensePlate.trim().toUpperCase() || preset.vehicleInfo.licensePlate,
+            },
+          }),
+    };
+
+    completePrototypeLogin(customUser);
   };
 
   const handleForgotSubmit = async (e) => {
@@ -841,7 +909,7 @@ export default function AuthModal({ onAuthSuccess }) {
                 {showDemoTray && (
                   <div className="mt-2.5 space-y-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="flex items-center justify-between px-1 pb-1 text-[11px] text-slate-500">
-                      <span>Click any account to populate form</span>
+                      <span>Click any account for instant 1-click login</span>
                       <span className="font-mono text-slate-600">pw: password123</span>
                     </div>
                     {filteredDemoAccounts.map((acc) => (
@@ -850,8 +918,11 @@ export default function AuthModal({ onAuthSuccess }) {
                         type="button"
                         onClick={() => {
                           setEmail(acc.email);
-                          setPassword('password123');
+                          setPassword(HARDCODED_PASSWORD);
                           setErrorMsg('');
+                          const preset =
+                            PROTOTYPE_ACCOUNTS[acc.role] || PROTOTYPE_ACCOUNTS.customer;
+                          completePrototypeLogin({ ...preset, ...acc });
                         }}
                         className={`w-full px-3 py-2 rounded-lg border text-left flex items-center justify-between text-xs transition-colors ${
                           email === acc.email
@@ -870,7 +941,7 @@ export default function AuthModal({ onAuthSuccess }) {
                           </span>
                         </div>
                         <span className="text-[11px] font-medium text-blue-600 shrink-0">
-                          Fill
+                          Instant Login →
                         </span>
                       </button>
                     ))}
