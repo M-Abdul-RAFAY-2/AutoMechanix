@@ -10,8 +10,17 @@ const RentalBooking = require('../models/RentalBooking');
 const Review = require('../models/Review');
 
 let isMongoConnected = false;
+let connectionPromise = null;
 
-const STORE_FILE = path.join(__dirname, '..', 'data', 'store.json');
+const isReadOnlyEnv = Boolean(
+  process.env.VERCEL ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    __dirname.startsWith('/var/task')
+);
+const STORE_DIR = isReadOnlyEnv
+  ? path.join('/tmp', 'data')
+  : path.join(__dirname, '..', 'data');
+let STORE_FILE = path.join(STORE_DIR, 'store.json');
 const STORE_VERSION = 3;
 
 const getDateOffset = (daysOffset = 0) => {
@@ -1429,6 +1438,23 @@ const persistMemoryStore = () => {
     }
     fs.writeFileSync(STORE_FILE, JSON.stringify(memoryStore, null, 2), 'utf8');
   } catch (err) {
+    if (
+      (err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM') &&
+      !STORE_FILE.startsWith('/tmp')
+    ) {
+      STORE_FILE = path.join('/tmp', 'data', 'store.json');
+      try {
+        const fallbackDir = path.dirname(STORE_FILE);
+        if (!fs.existsSync(fallbackDir)) {
+          fs.mkdirSync(fallbackDir, { recursive: true });
+        }
+        fs.writeFileSync(STORE_FILE, JSON.stringify(memoryStore, null, 2), 'utf8');
+        return;
+      } catch (fallbackErr) {
+        console.warn('[AutoMechanix DB] Failed to persist memory store to /tmp:', fallbackErr.message);
+        return;
+      }
+    }
     console.warn('[AutoMechanix DB] Failed to persist memory store:', err.message);
   }
 };
@@ -1569,21 +1595,30 @@ const seedOrUpgradeMongo = async () => {
 };
 
 const connectDB = async () => {
-  const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/automechanix';
-  try {
-    await mongoose.connect(mongoUri, {
-      serverSelectionTimeoutMS: 2500,
-    });
-    isMongoConnected = true;
-    console.log(`[AutoMechanix DB] MongoDB connected: ${mongoUri}`);
-    await seedOrUpgradeMongo();
-  } catch (error) {
-    isMongoConnected = false;
-    console.log(
-      `[AutoMechanix DB] MongoDB not reachable at ${mongoUri} (${error.message}). Running with JSON-persisted In-Memory MVC Store.`
-    );
-    persistMemoryStore();
+  if (isMongoConnected && mongoose.connection.readyState === 1) {
+    return;
   }
+  if (connectionPromise) {
+    return connectionPromise;
+  }
+  connectionPromise = (async () => {
+    const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/automechanix';
+    try {
+      await mongoose.connect(mongoUri, {
+        serverSelectionTimeoutMS: 15000,
+      });
+      isMongoConnected = true;
+      console.log(`[AutoMechanix DB] MongoDB connected: ${mongoUri}`);
+      await seedOrUpgradeMongo();
+    } catch (error) {
+      isMongoConnected = false;
+      console.log(
+        `[AutoMechanix DB] MongoDB not reachable at ${mongoUri} (${error.message}). Running with JSON-persisted In-Memory MVC Store.`
+      );
+      persistMemoryStore();
+    }
+  })();
+  return connectionPromise;
 };
 
 const getDbStatus = () => ({
