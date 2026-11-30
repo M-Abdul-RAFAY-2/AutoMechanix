@@ -10,6 +10,21 @@ const getApiBaseUrl = () => {
   );
 };
 
+const parseJsonSafely = async (response) => {
+  const text = await response.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {
+      message:
+        response.status >= 500
+          ? 'Backend API server is unreachable or returned an invalid response. Please make sure the backend server is running.'
+          : `Unexpected response from server (status ${response.status}).`,
+    };
+  }
+};
+
 export const apiRequest = async (endpoint, options = {}) => {
   const baseUrl = getApiBaseUrl();
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
@@ -27,32 +42,36 @@ export const apiRequest = async (endpoint, options = {}) => {
     }
   }
 
+  let response;
   try {
-    const response = await fetch(url, {
+    response = await fetch(url, {
       ...options,
       headers,
     });
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.message || `Request failed with status ${response.status}`);
-    }
-    return data;
-  } catch (primaryError) {
-    // Fallback to Next.js internal proxy /backend-api if direct localhost:5000 is blocked in container networking
+  } catch (networkError) {
+    // Fallback to Next.js internal proxy /backend-api only when direct localhost:5000 is unreachable
     if (typeof window !== 'undefined' && baseUrl.includes('localhost:5000')) {
       const proxyUrl = `/backend-api${cleanEndpoint}`;
-      const proxyRes = await fetch(proxyUrl, {
-        ...options,
-        headers,
-      });
-      const proxyData = await proxyRes.json();
-      if (!proxyRes.ok) {
+      try {
+        response = await fetch(proxyUrl, {
+          ...options,
+          headers,
+        });
+      } catch {
         throw new Error(
-          proxyData.message || `Request failed with status ${proxyRes.status}`
+          'Unable to connect to the backend API server. Please make sure the backend server is running on port 5000.'
         );
       }
-      return proxyData;
+    } else {
+      throw new Error(
+        networkError.message || 'Unable to connect to the backend API server.'
+      );
     }
-    throw primaryError;
   }
+
+  const data = await parseJsonSafely(response);
+  if (!response.ok) {
+    throw new Error(data.message || `Request failed with status ${response.status}`);
+  }
+  return data;
 };
