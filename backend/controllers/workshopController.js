@@ -12,6 +12,8 @@ const {
   getDateOffset,
 } = require('../config/db');
 
+const { sanitizeUser } = require('../middleware/authMiddleware');
+
 const STANDARD_TIME_SLOTS = [
   '08:30 AM',
   '09:00 AM',
@@ -23,14 +25,8 @@ const STANDARD_TIME_SLOTS = [
   '05:00 PM',
 ];
 
-const sanitizeWorkshopUser = (u) => {
-  const plain = u.toObject ? u.toObject() : { ...u };
-  delete plain.password;
-  return plain;
-};
-
 // GET /api/workshops
-const getWorkshops = async (req, res) => {
+const getWorkshops = async (req, res, next) => {
   try {
     const { lat, lng, radiusKm, search, specialty, date, offersRentals, offersRepairs } =
       req.query;
@@ -65,7 +61,7 @@ const getWorkshops = async (req, res) => {
       radiusKm !== undefined && radiusKm !== '' ? Number(radiusKm) : null;
 
     let workshops = rawOwners.map((owner) => {
-      const clean = sanitizeWorkshopUser(owner);
+      const clean = sanitizeUser(owner);
       const profile = clean.workshopProfile || {};
       const coords =
         profile.location && Array.isArray(profile.location.coordinates)
@@ -217,16 +213,12 @@ const getWorkshops = async (req, res) => {
       workshops,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to retrieve workshops.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // GET /api/workshops/:id
-const getWorkshopById = async (req, res) => {
+const getWorkshopById = async (req, res, next) => {
   try {
     const { id } = req.params;
     const targetDate = req.query.date || getDateOffset(0);
@@ -314,16 +306,12 @@ const getWorkshopById = async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to retrieve workshop details.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PUT /api/workshops/profile or PUT /api/workshops/:id
-const updateWorkshopProfile = async (req, res) => {
+const updateWorkshopProfile = async (req, res, next) => {
   try {
     const {
       workshopId,
@@ -421,7 +409,7 @@ const updateWorkshopProfile = async (req, res) => {
       return res.json({
         success: true,
         message: 'Workshop & Fleet Hub profile updated.',
-        user: sanitizeWorkshopUser(user),
+        user: sanitizeUser(user),
       });
     }
 
@@ -449,14 +437,10 @@ const updateWorkshopProfile = async (req, res) => {
     return res.json({
       success: true,
       message: 'Workshop & Fleet Hub profile updated.',
-      user: sanitizeWorkshopUser(memoryStore.users[idx]),
+      user: sanitizeUser(memoryStore.users[idx]),
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update workshop profile.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

@@ -7,6 +7,7 @@ import BookingModal from '@/components/BookingModal';
 import RentalBookingModal from '@/components/RentalBookingModal';
 import { InvoiceModal, ReviewModal } from '@/components/InvoiceReviewModal';
 import { apiRequest } from '@/components/apiClient';
+import { connectSocket, disconnectSocket } from '@/components/socketClient';
 
 const CUSTOMER_TAB_META = {
   discover: {
@@ -61,6 +62,7 @@ const OWNER_TAB_META = {
 export default function HomePage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [isSocketConnected, setIsSocketConnected] = useState(false);
 
   // Role-specific sidebar tabs
   const [customerTab, setCustomerTab] = useState('discover');
@@ -114,26 +116,20 @@ export default function HomePage() {
     target: null,
   });
 
-  // Restore session on mount (supports prototype client-side login without backend)
+  // Restore authenticated JWT session on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const demoUserRaw = window.localStorage.getItem('automechanix_demo_user');
-      if (demoUserRaw) {
-        try {
-          setCurrentUser(JSON.parse(demoUserRaw));
-          setAuthChecked(true);
-          return;
-        } catch {
-          window.localStorage.removeItem('automechanix_demo_user');
-        }
-      }
+      window.localStorage.removeItem('automechanix_demo_user');
     }
 
     const token =
       typeof window !== 'undefined'
         ? window.localStorage.getItem('automechanix_token')
         : null;
-    if (!token) {
+    if (!token || token === 'prototype-demo-token') {
+      if (typeof window !== 'undefined' && token === 'prototype-demo-token') {
+        window.localStorage.removeItem('automechanix_token');
+      }
       setAuthChecked(true);
       return;
     }
@@ -148,6 +144,40 @@ export default function HomePage() {
       })
       .finally(() => setAuthChecked(true));
   }, []);
+
+  // Connect Socket.IO whenever an authenticated user is active
+  useEffect(() => {
+    if (!currentUser) {
+      disconnectSocket();
+      setIsSocketConnected(false);
+      return;
+    }
+
+    const socket = connectSocket({
+      userId: currentUser._id,
+      workshopId: currentUser.role === 'business_owner' ? currentUser._id : '',
+    });
+
+    if (!socket) return;
+
+    const handleConnect = () => {
+      setIsSocketConnected(true);
+      socket.emit('room:join', {
+        userId: currentUser._id,
+        workshopId: currentUser.role === 'business_owner' ? currentUser._id : '',
+      });
+    };
+    const handleDisconnect = () => setIsSocketConnected(false);
+
+    setIsSocketConnected(Boolean(socket.connected));
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+
+    return () => {
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+    };
+  }, [currentUser]);
 
   const loadMarketplaceData = useCallback(async () => {
     if (!currentUser) return;
@@ -224,6 +254,8 @@ export default function HomePage() {
       window.localStorage.removeItem('automechanix_demo_user');
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
+    disconnectSocket();
+    setIsSocketConnected(false);
     setExternalSearchHint(null);
     setCatalogWorkshopFilter('all');
     setRentalWorkshopFilter('all');
@@ -495,6 +527,7 @@ export default function HomePage() {
         activeTab={isOwner ? ownerTab : customerTab}
         setActiveTab={isOwner ? setOwnerTab : setCustomerTab}
         onSignOut={handleSignOut}
+        isSocketConnected={isSocketConnected}
         counts={navCounts}
         pageTitle={activeMeta.title}
         pageSubtitle={
@@ -547,6 +580,7 @@ export default function HomePage() {
               workshops={[ownerWorkshop]}
               activeTab={ownerTab}
               setActiveTab={setOwnerTab}
+              isSocketConnected={isSocketConnected}
               onCatalogOrProfileChanged={loadMarketplaceData}
               onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
               onOpenInvoice={(type, record) =>
@@ -561,6 +595,7 @@ export default function HomePage() {
               currentUser={currentUser}
               activeTab={customerTab}
               setActiveTab={setCustomerTab}
+              isSocketConnected={isSocketConnected}
               workshops={workshops}
               vehicles={vehicles}
               allCatalogItems={allCatalogItems}

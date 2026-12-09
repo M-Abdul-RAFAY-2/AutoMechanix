@@ -3,6 +3,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-14.2-black?logo=next.js)](https://nextjs.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss)](https://tailwindcss.com/)
 [![Node.js](https://img.shields.io/badge/Node.js-Express_4.21-339933?logo=node.js)](https://expressjs.com/)
+[![Socket.IO](https://img.shields.io/badge/WebSockets-Socket.IO_4.8-010101?logo=socket.io)](https://socket.io/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-7.0-47A248?logo=mongodb)](https://www.mongodb.com/)
 [![JWT](https://img.shields.io/badge/Auth-JWT_%2B_bcryptjs-000000?logo=jsonwebtokens)](https://jwt.io/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)](https://www.docker.com/)
@@ -29,6 +30,8 @@
   - [High-Level Architecture](#high-level-architecture)
   - [Repository Structure](#repository-structure)
   - [REST API Overview](#rest-api-overview)
+- [Testing & Quality Assurance](#testing--quality-assurance)
+- [CI/CD Pipeline](#cicd-pipeline)
 - [Getting Started](#getting-started)
   - [Option 1: Run with Docker Compose (Recommended)](#option-1-run-with-docker-compose-recommended)
   - [Option 2: Run Locally for Development](#option-2-run-locally-for-development)
@@ -66,6 +69,7 @@ AutoMechanix is a **role-based, multi-hub web application** built with a **Next.
 | **Vehicle Rental & Courtesy Loaners** | Fleet vehicle catalog management (`Sedan`, `SUV`, `EV / Hybrid`, `Truck`, `Sports`, `Van`, `Compact`), date-based rental booking, insurance plans (`basic`, `standard`, `premium`), add-ons, security deposits, and courtesy loaner linking (`linkedRepairBookingId` / `linkedRentalId`). |
 | **Pickup/Return Inspections & Fleet Turnaround** | Digital checkout and check-in inspections recording odometer readings, fuel levels, exterior condition, and damage fees, plus one-click fleet-to-maintenance work order creation (`send-to-maintenance`). |
 | **Reviews & Owner Analytics** | Verified ratings and reviews for both workshops and rental vehicles, alongside an owner analytics API summarizing revenue, bookings, fleet utilization, and operational metrics. |
+| **Real-Time WebSockets (`socket.io`)** | Bidirectional WebSocket communication using `socket.io` and `socket.io-client` with room isolation (`workshop:<workshopId>`, `user:<userId>`, `live-updates`), automatic portal state refresh, live toast notifications, **"Live Connected"** header badge, and a real-time **Workshop–Customer Chat Drawer** inside repair bookings. |
 | **Containerized Deployment & Data Resilience** | Multi-container `docker-compose.yml` orchestration (MongoDB 7, Express backend, Next.js frontend) and an automatic `data/store.json` persistence fallback if MongoDB is unavailable. |
 
 ### Out of Scope
@@ -145,11 +149,11 @@ Requirements are prioritized using the **MoSCoW** framework (`Must Have`, `Shoul
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | Next.js `14.2.18` (Pages Router, JavaScript), React `18.3.1`, Tailwind CSS `3.4.15`, PostCSS, Autoprefixer, Lucide React `0.460.0` |
-| **Backend API** | Node.js, Express.js `4.21.1` (MVC Pattern), Mongoose `8.8.1`, CORS `2.8.5`, dotenv `16.4.5` |
-| **Authentication** | JSON Web Tokens (`jsonwebtoken ^9.0.2`), `bcryptjs ^2.4.3` |
+| **Frontend** | Next.js `14.2.18` (Pages Router, JavaScript), React `18.3.1`, Tailwind CSS `3.4.15`, PostCSS, Autoprefixer, Lucide React `0.460.0`, `socket.io-client` `4.8.4` |
+| **Backend API** | Node.js, Express.js `4.21.1` (MVC Pattern + Centralized Middleware), `socket.io` `4.8.4`, Mongoose `8.8.1`, CORS `2.8.5`, dotenv `16.4.5` |
+| **Authentication** | JSON Web Tokens (`jsonwebtoken ^9.0.2`), `bcryptjs ^2.4.3`, reusable `protect` & `authorizeRoles` RBAC middleware |
 | **Database** | MongoDB `7` (Docker image `mongo:7`) with `2dsphere` geospatial indexing + local `data/store.json` fallback |
-| **DevOps & Runtime** | Docker & Docker Compose (`docker-compose.yml`) |
+| **Testing & CI/CD** | Jest, Supertest, React Testing Library (`@testing-library/react`), GitHub Actions (`.github/workflows/ci.yml`), Docker & Docker Compose (`docker-compose.yml`) |
 
 ### High-Level Architecture
 
@@ -157,6 +161,7 @@ Requirements are prioritized using the **MoSCoW** framework (`Must Have`, `Shoul
 flowchart LR
     U["Customer / Business Owner Browser"] --> FE["Next.js 14 Frontend (Port 3000)"]
     FE -->|"REST JSON + JWT Bearer"| BE["Express.js MVC API (Port 5000)"]
+    FE <-->|"Socket.IO WebSockets (Live Updates & Chat)"| BE
     BE -->|"Mongoose ODM (Primary)"| DB[("MongoDB 7 (Port 27017)")]
     BE -.->|"Offline Fallback"| JSON[("data/store.json")]
 ```
@@ -165,22 +170,38 @@ flowchart LR
 
 ```text
 mechanic workshop management system/
+├── .github/workflows/
+│   └── ci.yml                     # GitHub Actions CI/CD (Backend + Frontend + Docker build)
 ├── backend/
 │   ├── config/
-│   │   └── db.js                  # MongoDB connection, Haversine helper, seed data & JSON fallback
+│   │   ├── db.js                  # MongoDB connection, Haversine helper, seed data & JSON fallback
+│   │   └── socket.js              # Socket.IO singleton, room management & booking chat relay
 │   ├── controllers/               # MVC business logic (auth, workshops, services, bookings, vehicles, rentals, reviews, analytics)
+│   ├── middleware/
+│   │   ├── authMiddleware.js      # JWT verification, sanitizeUser & RBAC authorizeRoles
+│   │   └── errorMiddleware.js     # AppError, 404 & centralized Express error handler
 │   ├── models/                    # Mongoose schemas (User, ServiceItem, Booking, RentalVehicle, RentalBooking, Review)
-│   ├── routes/                    # Express REST route definitions
+│   ├── routes/                    # Express REST route definitions with RBAC protection
+│   ├── tests/
+│   │   ├── unit/                  # Unit tests (Haversine, sanitizeUser, JWT & RBAC middleware)
+│   │   └── integration/           # Supertest REST + RBAC + Socket.IO integration tests
+│   ├── app.js                     # Express application & route mounting (Supertest-ready)
+│   ├── jest.config.js             # Backend Jest configuration
 │   ├── .env.example               # Backend environment template
 │   ├── Dockerfile                 # Backend container build
 │   ├── package.json
-│   └── server.js                  # Express app entry point & route mounting
+│   └── server.js                  # Node HTTP + Socket.IO server entry point
+├── docs/
+│   ├── MANUAL_TEST_PLAN.md        # Structured manual system & exploratory test cases
+│   └── USABILITY_TESTING_PROTOCOL.md # Ethical consent, think-aloud tasks & SUS template
 ├── frontend/
-│   ├── components/                # UI portals, modals, Navbar, LocalityMap, and apiClient
+│   ├── __tests__/                 # Jest + React Testing Library component & flow tests
+│   ├── components/                # UI portals, modals, Navbar, LocalityMap, BookingChatDrawer, socketClient & apiClient
 │   ├── pages/                     # Next.js Pages Router entry (_app.js, index.js)
 │   ├── public/                    # Static assets
 │   ├── styles/                    # Global & Tailwind CSS styles
-│   ├── .env.example               # Frontend environment template
+│   ├── jest.config.js             # Frontend Next.js Jest configuration
+│   ├── .env.example               # Frontend environment template (API & Socket URLs)
 │   ├── Dockerfile                 # Frontend container build
 │   └── package.json
 ├── docker-compose.yml             # Multi-service orchestration (mongo, backend, frontend)
@@ -200,6 +221,44 @@ mechanic workshop management system/
 | **Rental Bookings** | `/api/rentals` | `GET /`, `POST /`, `PATCH /:id/status`, `POST /:id/checkout`, `POST /:id/checkin` |
 | **Reviews** | `/api/reviews` | `GET /`, `POST /` |
 | **Owner Analytics** | `/api/analytics` | `GET /owner/:workshopId` |
+
+---
+
+## Testing & Quality Assurance
+
+AutoMechanix includes automated **Unit**, **Integration**, **WebSocket**, and **Frontend UI** test suites, alongside manual and usability testing protocols under `docs/`.
+
+### Run Backend Tests (Jest + Supertest + Socket.IO Client)
+```bash
+cd backend
+npm test
+npm run test:coverage
+```
+- **Unit Tests (`backend/tests/unit/`):** `calculateDistanceKm` Haversine accuracy, `sanitizeUser` password stripping, JWT token signing/verification, and `protect` / `authorizeRoles` RBAC middleware.
+- **Integration & WebSocket Tests (`backend/tests/integration/`):** Auth lifecycle (`/register`, `/login`, `/me`), full CRUD & RBAC across `ServiceItem`, `RentalVehicle`, and `Booking` + estimate approvals, and two-client live Socket.IO event propagation (`booking:created`, `booking:updated`, `booking:message`).
+- Works against MongoDB (`MONGODB_URI`) or automatically in isolated memory mode without modifying `backend/data/store.json`.
+
+### Run Frontend Tests (Jest + React Testing Library)
+```bash
+cd frontend
+npm test
+npm run test:coverage
+```
+- **Component & Flow Tests (`frontend/__tests__/`):** Role-specific `Navbar` rendering (Guest, Customer, Business Owner), `AuthModal` portal/tab switching and password validation, and `BookingModal` / `InvoiceModal` / `CustomerPortal` estimate approval flows.
+
+### Manual & Usability Testing Templates
+- [Manual System Test Plan](docs/MANUAL_TEST_PLAN.md)
+- [Usability Testing Protocol & SUS Template](docs/USABILITY_TESTING_PROTOCOL.md)
+
+---
+
+## CI/CD Pipeline
+
+The repository includes an automated GitHub Actions pipeline at `.github/workflows/ci.yml` triggered on every `push` and `pull_request` to `main`:
+
+1. **`backend-tests`:** Spins up a `mongo:7` service container, installs `backend` dependencies via `npm ci`, and runs `npm test -- --coverage --forceExit`.
+2. **`frontend-tests-and-build`:** Installs `frontend` dependencies via `npm ci`, runs `npm test -- --coverage`, and builds the Next.js 14 production bundle (`npm run build`).
+3. **`docker-build-check`:** Runs after both test jobs pass to validate `docker compose config --quiet` and build the backend and frontend Docker images.
 
 ---
 
@@ -255,7 +314,6 @@ The database initializer seeds pre-configured workshop hubs, rental vehicles, se
 ## Future Enhancements
 
 - Integration with live payment gateways (e.g., Stripe) for automated rental security deposit holds and repair invoice settlement.
-- Real-time WebSocket notifications for repair bay status changes and estimate approvals.
 - Automated email/SMS reminders for upcoming service intervals, overdue rentals, and low-stock alerts.
 - NHTSA VIN decoder integration for instant customer garage and fleet vehicle onboarding.
 - Exportable PDF invoices, inspection reports, and monthly owner financial statements.

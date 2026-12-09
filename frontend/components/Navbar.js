@@ -22,6 +22,7 @@ import {
   Info,
   Compass,
   ArrowUpRight,
+  LogIn,
 } from 'lucide-react';
 
 export default function Navbar({
@@ -29,6 +30,7 @@ export default function Navbar({
   activeTab,
   setActiveTab,
   onSignOut,
+  onSignIn,
   counts = {},
   onQuickAction,
   onSecondaryAction,
@@ -38,6 +40,7 @@ export default function Navbar({
   onNotificationClick,
   pageTitle = '',
   pageSubtitle = '',
+  isSocketConnected = false,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,6 +49,7 @@ export default function Navbar({
 
   const searchRef = useRef(null);
   const notifRef = useRef(null);
+  const isGuest = !currentUser;
   const isOwner = currentUser?.role === 'business_owner';
 
   useEffect(() => {
@@ -61,7 +65,28 @@ export default function Navbar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const navItems = isOwner
+  const navItems = isGuest
+    ? [
+        {
+          id: 'discover',
+          label: 'Dashboard & Hubs',
+          icon: Compass,
+          badge: null,
+        },
+        {
+          id: 'rentals',
+          label: 'Rent a Vehicle',
+          icon: Car,
+          badge: counts.fleet || null,
+        },
+        {
+          id: 'catalog',
+          label: 'Repair & Parts',
+          icon: Wrench,
+          badge: counts.catalog || null,
+        },
+      ]
+    : isOwner
     ? [
         {
           id: 'overview',
@@ -165,7 +190,13 @@ export default function Navbar({
             variant="full"
             theme="dark"
             size="md"
-            subtitle={isOwner ? 'Fleet & Repair Hub' : 'Customer Mobility'}
+            subtitle={
+              isGuest
+                ? 'Guest Explorer'
+                : isOwner
+                ? 'Fleet & Repair Hub'
+                : 'Customer Mobility'
+            }
           />
 
           <button
@@ -256,41 +287,62 @@ export default function Navbar({
         </div>
       </div>
 
-      {/* Bottom Authenticated User Card & Sign Out */}
+      {/* Bottom Authenticated User Card & Sign Out / Guest Sign In */}
       <div className="p-4 border-t border-slate-800/90 space-y-3 bg-slate-900/60">
-        <button
-          type="button"
-          onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
-          className="w-full flex items-center gap-2.5 p-1.5 -m-1.5 rounded-xl hover:bg-slate-800/70 transition-colors text-left"
-        >
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-semibold text-xs shrink-0">
-            {(currentUser?.name || 'U')
-              .split(' ')
-              .map((p) => p[0])
-              .join('')
-              .slice(0, 2)
-              .toUpperCase()}
-          </div>
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-xs font-semibold text-white truncate">
-              {isOwner
-                ? currentUser?.workshopProfile?.workshopName || currentUser?.name
-                : currentUser?.name}
+        {isGuest ? (
+          <>
+            <div className="px-2 py-1 text-xs text-slate-300">
+              <div className="font-semibold text-white">Guest Visitor</div>
+              <div className="text-[11px] text-slate-400">
+                Sign in to book repairs or rentals
+              </div>
             </div>
-            <div className="text-[11px] text-slate-400 truncate">
-              {currentUser?.email}
-            </div>
-          </div>
-        </button>
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition-colors"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
+              className="w-full flex items-center gap-2.5 p-1.5 -m-1.5 rounded-xl hover:bg-slate-800/70 transition-colors text-left"
+            >
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-semibold text-xs shrink-0">
+                {(currentUser?.name || 'U')
+                  .split(' ')
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="text-xs font-semibold text-white truncate">
+                  {isOwner
+                    ? currentUser?.workshopProfile?.workshopName || currentUser?.name
+                    : currentUser?.name}
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {currentUser?.email}
+                </div>
+              </div>
+            </button>
 
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-rose-600/20 border border-slate-700/80 hover:border-rose-500/40 text-xs font-medium text-slate-300 hover:text-rose-200 transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-rose-600/20 border border-slate-700/80 hover:border-rose-500/40 text-xs font-medium text-slate-300 hover:text-rose-200 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -326,8 +378,25 @@ export default function Navbar({
                   {pageTitle || activeNavItem?.label || 'AutoMechanix OS'}
                 </h2>
                 <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200/80">
-                  {isOwner ? 'Business Hub' : 'Customer'}
+                  {isGuest ? 'Guest' : isOwner ? 'Business Hub' : 'Customer'}
                 </span>
+                {!isGuest && (
+                  <span
+                    data-testid="socket-status-badge"
+                    className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      isSocketConnected
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border-slate-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isSocketConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                      }`}
+                    />
+                    <span>{isSocketConnected ? 'Live Connected' : 'Connecting...'}</span>
+                  </span>
+                )}
               </div>
               {pageSubtitle && (
                 <p className="hidden sm:block text-[11px] text-slate-500 truncate max-w-xs xl:max-w-md">
@@ -509,25 +578,36 @@ export default function Navbar({
               </button>
             )}
 
-            {/* Profile Avatar Pill */}
-            <button
-              type="button"
-              onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
-              className="hidden sm:flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 transition-colors"
-              title="Open Profile Settings"
-            >
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-600 text-white flex items-center justify-center text-[11px] font-bold shadow-subtle">
-                {(currentUser?.name || 'U')
-                  .split(' ')
-                  .map((p) => p[0])
-                  .join('')
-                  .slice(0, 2)
-                  .toUpperCase()}
-              </div>
-              <span className="text-xs font-semibold text-slate-800 max-w-[110px] truncate">
-                {currentUser?.name?.split(' ')[0]}
-              </span>
-            </button>
+            {/* Profile Avatar Pill or Guest Sign In */}
+            {isGuest ? (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleSelectTab(isOwner ? 'profile' : 'garage')}
+                className="hidden sm:flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 transition-colors"
+                title="Open Profile Settings"
+              >
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-600 text-white flex items-center justify-center text-[11px] font-bold shadow-subtle">
+                  {(currentUser?.name || 'U')
+                    .split(' ')
+                    .map((p) => p[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </div>
+                <span className="text-xs font-semibold text-slate-800 max-w-[110px] truncate">
+                  {currentUser?.name?.split(' ')[0]}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </header>

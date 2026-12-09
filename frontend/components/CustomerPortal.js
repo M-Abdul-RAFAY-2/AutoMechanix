@@ -28,10 +28,14 @@ import {
   ChevronDown,
   ChevronUp,
   Ban,
+  MessageSquare,
+  Wifi,
 } from 'lucide-react';
 import LocalityMap from './LocalityMap';
 import { apiRequest } from './apiClient';
 import BrandLogo from './BrandLogo';
+import { getSocket } from './socketClient';
+import BookingChatDrawer from './BookingChatDrawer';
 
 const getDateOffsetStr = (days = 0) => {
   const d = new Date();
@@ -80,6 +84,7 @@ export default function CustomerPortal({
   onDataChanged,
   onUserUpdated,
   externalSearchHint,
+  isSocketConnected = false,
 }) {
   // Discover / Hub Map search & filter state
   const [hubSearch, setHubSearch] = useState('');
@@ -136,6 +141,8 @@ export default function CustomerPortal({
 
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [realtimeBanner, setRealtimeBanner] = useState('');
+  const [chatBooking, setChatBooking] = useState(null);
 
   useEffect(() => {
     setProfileName(currentUser?.name || '');
@@ -165,6 +172,80 @@ export default function CustomerPortal({
     setErrorMsg('');
     setTimeout(() => setToastMsg(''), 4000);
   };
+
+  const showRealtimeBanner = (msg) => {
+    if (!msg) return;
+    setRealtimeBanner(msg);
+    setTimeout(() => setRealtimeBanner(''), 5000);
+  };
+
+  // Subscribe to real-time Socket.IO events for the Customer Portal
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return undefined;
+
+    const handleBookingUpdated = (payload) => {
+      const b = payload?.booking;
+      if (b && currentUser?._id && String(b.customer) !== String(currentUser._id)) {
+        return;
+      }
+      const statusLabel = b?.status ? String(b.status).replace('_', ' ') : 'updated';
+      const msg =
+        b?.additionalWorkEstimate?.status === 'pending_approval'
+          ? `New repair estimate received for ${b.bookingCode}: ${b.additionalWorkEstimate.description}`
+          : `Booking ${b?.bookingCode || ''} status changed to ${statusLabel}`;
+      showRealtimeBanner(msg);
+      if (onDataChanged) onDataChanged();
+    };
+
+    const handleBookingCreated = (payload) => {
+      const b = payload?.booking;
+      if (b && currentUser?._id && String(b.customer) === String(currentUser._id)) {
+        showRealtimeBanner(`Repair work order ${b.bookingCode} confirmed!`);
+        if (onDataChanged) onDataChanged();
+      }
+    };
+
+    const handleRentalUpdated = (payload) => {
+      const r = payload?.rental;
+      if (r && currentUser?._id && String(r.customer) !== String(currentUser._id)) {
+        return;
+      }
+      const actionText =
+        payload?.action === 'checkout'
+          ? `Rental ${r?.rentalCode || ''} checked out — enjoy your trip!`
+          : payload?.action === 'checkin'
+          ? `Rental ${r?.rentalCode || ''} checked in cleanly.`
+          : `Rental ${r?.rentalCode || ''} updated.`;
+      showRealtimeBanner(actionText);
+      if (onDataChanged) onDataChanged();
+    };
+
+    const handleVehicleUpdated = () => {
+      if (onDataChanged) onDataChanged();
+    };
+
+    const handleIncomingChat = (msg) => {
+      if (!msg || String(msg.senderId) === String(currentUser?._id)) return;
+      if (msg.senderRole === 'business_owner') {
+        showRealtimeBanner(`New shop message on ${msg.bookingCode || 'Work Order'}: "${msg.text}"`);
+      }
+    };
+
+    socket.on('booking:updated', handleBookingUpdated);
+    socket.on('booking:created', handleBookingCreated);
+    socket.on('rental:updated', handleRentalUpdated);
+    socket.on('vehicle:updated', handleVehicleUpdated);
+    socket.on('booking:message', handleIncomingChat);
+
+    return () => {
+      socket.off('booking:updated', handleBookingUpdated);
+      socket.off('booking:created', handleBookingCreated);
+      socket.off('rental:updated', handleRentalUpdated);
+      socket.off('vehicle:updated', handleVehicleUpdated);
+      socket.off('booking:message', handleIncomingChat);
+    };
+  }, [currentUser?._id, onDataChanged]);
 
   // --- ACTIONS ---
   const handleEstimateDecision = async (bookingId, decision) => {
@@ -420,6 +501,24 @@ export default function CustomerPortal({
 
   return (
     <div className="space-y-6">
+      {/* Real-Time Live Socket Status & Toast Banner */}
+      {realtimeBanner && (
+        <div
+          data-testid="realtime-toast-banner"
+          className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs font-medium flex items-center justify-between shadow-subtle"
+        >
+          <div className="flex items-center gap-2">
+            <Wifi className="w-4 h-4 text-blue-600 shrink-0 animate-pulse" />
+            <span>
+              <strong>Live Update:</strong> {realtimeBanner}
+            </span>
+          </div>
+          <button type="button" onClick={() => setRealtimeBanner('')}>
+            <X className="w-4 h-4 text-blue-500" />
+          </button>
+        </div>
+      )}
+
       {/* Global Inline Toast / Error */}
       {toastMsg && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-center justify-between shadow-subtle">
@@ -1944,6 +2043,14 @@ export default function CustomerPortal({
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
+                              onClick={() => setChatBooking(b)}
+                              className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold inline-flex items-center gap-1"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Live Chat</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onOpenInvoice('repair', b)}
                               className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1"
                             >
@@ -2353,6 +2460,14 @@ export default function CustomerPortal({
         </div>
         </div>
       )}
+
+      <BookingChatDrawer
+        isOpen={Boolean(chatBooking)}
+        onClose={() => setChatBooking(null)}
+        booking={chatBooking}
+        currentUser={currentUser}
+        isSocketConnected={isSocketConnected}
+      />
     </div>
   );
 }

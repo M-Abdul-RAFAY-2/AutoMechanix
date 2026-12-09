@@ -1430,7 +1430,13 @@ const loadInitialMemoryStore = () => {
 const memoryStore = loadInitialMemoryStore();
 
 const persistMemoryStore = () => {
-  if (isMongoConnected) return;
+  if (
+    isMongoConnected ||
+    process.env.NODE_ENV === 'test' ||
+    process.env.DISABLE_STORE_PERSIST === 'true'
+  ) {
+    return;
+  }
   try {
     const dir = path.dirname(STORE_FILE);
     if (!fs.existsSync(dir)) {
@@ -1598,6 +1604,10 @@ const connectDB = async () => {
   if (isMongoConnected && mongoose.connection.readyState === 1) {
     return;
   }
+  if (process.env.NODE_ENV === 'test' && !process.env.MONGODB_URI) {
+    isMongoConnected = false;
+    return;
+  }
   if (connectionPromise) {
     return connectionPromise;
   }
@@ -1605,7 +1615,7 @@ const connectDB = async () => {
     const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/automechanix';
     try {
       await mongoose.connect(mongoUri, {
-        serverSelectionTimeoutMS: 15000,
+        serverSelectionTimeoutMS: process.env.NODE_ENV === 'test' ? 5000 : 15000,
       });
       isMongoConnected = true;
       console.log(`[AutoMechanix DB] MongoDB connected: ${mongoUri}`);
@@ -1621,6 +1631,32 @@ const connectDB = async () => {
   return connectionPromise;
 };
 
+/**
+ * Resets the in-memory store back to initial seed data in-place
+ * so existing controller references remain valid across test suites.
+ */
+const resetMemoryStore = () => {
+  const fresh = createInitialSeedData();
+  memoryStore.storeVersion = fresh.storeVersion;
+  memoryStore.users = fresh.users;
+  memoryStore.serviceItems = fresh.serviceItems;
+  memoryStore.bookings = fresh.bookings;
+  memoryStore.rentalVehicles = fresh.rentalVehicles;
+  memoryStore.rentalBookings = fresh.rentalBookings;
+  memoryStore.reviews = fresh.reviews;
+};
+
+/**
+ * Closes any active Mongoose connection cleanly (used in test teardown).
+ */
+const disconnectDB = async () => {
+  connectionPromise = null;
+  isMongoConnected = false;
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
+};
+
 const getDbStatus = () => ({
   isMongoConnected,
   mode: isMongoConnected ? 'mongodb' : 'in-memory-mvc',
@@ -1628,9 +1664,11 @@ const getDbStatus = () => ({
 
 module.exports = {
   connectDB,
+  disconnectDB,
   getDbStatus,
   memoryStore,
   persistMemoryStore,
+  resetMemoryStore,
   calculateDistanceKm,
   getDateOffset,
 };

@@ -10,6 +10,7 @@ const {
   persistMemoryStore,
   getDateOffset,
 } = require('../config/db');
+const { emitRealtimeEvent } = require('../config/socket');
 
 const STANDARD_TIME_SLOTS = [
   '08:30 AM',
@@ -23,7 +24,7 @@ const STANDARD_TIME_SLOTS = [
 ];
 
 // GET /api/bookings
-const getBookings = async (req, res) => {
+const getBookings = async (req, res, next) => {
   try {
     const {
       workshopId,
@@ -136,16 +137,12 @@ const getBookings = async (req, res) => {
       bookings: filteredBookings,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to retrieve repair bookings.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // GET /api/bookings/availability?workshopId=...&date=YYYY-MM-DD
-const getWorkshopAvailability = async (req, res) => {
+const getWorkshopAvailability = async (req, res, next) => {
   try {
     const { workshopId, date } = req.query;
     const targetDate = date || getDateOffset(0);
@@ -208,16 +205,12 @@ const getWorkshopAvailability = async (req, res) => {
       slots,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to check booking availability.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/bookings
-const createBooking = async (req, res) => {
+const createBooking = async (req, res, next) => {
   try {
     const {
       customerId,
@@ -485,11 +478,34 @@ const createBooking = async (req, res) => {
       for (const pid of partItemIds) {
         await ServiceItem.findByIdAndUpdate(pid, { $inc: { stockQuantity: -1 } });
       }
+
+      const responseMessage = createdLoanerRental
+        ? `Repair ${bookingCode} & courtesy loaner ${createdLoanerRental.rentalCode} confirmed!`
+        : `Work order ${bookingCode} confirmed for ${scheduledDate} at ${timeSlot}.`;
+
+      emitRealtimeEvent(
+        'booking:created',
+        { booking: created, loanerRental: createdLoanerRental, message: responseMessage },
+        { workshopId, userId: payload.customer }
+      );
+      if (createdLoanerRental) {
+        emitRealtimeEvent(
+          'rental:updated',
+          { action: 'created', rental: createdLoanerRental, message: responseMessage },
+          { workshopId, userId: payload.customer }
+        );
+      }
+      if (isFleetMaintenance && fleetVehicleId) {
+        emitRealtimeEvent(
+          'vehicle:updated',
+          { action: 'maintenance', vehicleId: fleetVehicleId, workOrder: created },
+          { workshopId }
+        );
+      }
+
       return res.status(201).json({
         success: true,
-        message: createdLoanerRental
-          ? `Repair ${bookingCode} & courtesy loaner ${createdLoanerRental.rentalCode} confirmed!`
-          : `Work order ${bookingCode} confirmed for ${scheduledDate} at ${timeSlot}.`,
+        message: responseMessage,
         booking: created,
         loanerRental: createdLoanerRental,
       });
@@ -520,25 +536,43 @@ const createBooking = async (req, res) => {
     });
     persistMemoryStore();
 
+    const responseMessage = createdLoanerRental
+      ? `Repair ${bookingCode} & courtesy loaner ${createdLoanerRental.rentalCode} confirmed!`
+      : `Work order ${bookingCode} confirmed for ${scheduledDate} at ${timeSlot}.`;
+
+    emitRealtimeEvent(
+      'booking:created',
+      { booking: memBooking, loanerRental: createdLoanerRental, message: responseMessage },
+      { workshopId, userId: payload.customer }
+    );
+    if (createdLoanerRental) {
+      emitRealtimeEvent(
+        'rental:updated',
+        { action: 'created', rental: createdLoanerRental, message: responseMessage },
+        { workshopId, userId: payload.customer }
+      );
+    }
+    if (isFleetMaintenance && fleetVehicleId) {
+      emitRealtimeEvent(
+        'vehicle:updated',
+        { action: 'maintenance', vehicleId: fleetVehicleId, workOrder: memBooking },
+        { workshopId }
+      );
+    }
+
     return res.status(201).json({
       success: true,
-      message: createdLoanerRental
-        ? `Repair ${bookingCode} & courtesy loaner ${createdLoanerRental.rentalCode} confirmed!`
-        : `Work order ${bookingCode} confirmed for ${scheduledDate} at ${timeSlot}.`,
+      message: responseMessage,
       booking: memBooking,
       loanerRental: createdLoanerRental,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to create repair booking.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PATCH /api/bookings/:id/status
-const updateBookingStatus = async (req, res) => {
+const updateBookingStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -553,6 +587,26 @@ const updateBookingStatus = async (req, res) => {
       diagnosticChecklist,
       additionalWorkEstimate,
     } = req.body;
+
+    // Enforce RBAC: customers can only cancel or reschedule their appointment
+    if (req.user?.role === 'customer') {
+      const hasOwnerOnlyFields =
+        bayAssigned !== undefined ||
+        assignedTechnician !== undefined ||
+        priority !== undefined ||
+        mechanicNotes !== undefined ||
+        paymentStatus !== undefined ||
+        diagnosticChecklist !== undefined ||
+        additionalWorkEstimate !== undefined;
+      const hasDisallowedStatus = status && !['cancelled', 'confirmed'].includes(status);
+
+      if (hasOwnerOnlyFields || hasDisallowedStatus) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied. Only workshop owners can update bays, technicians, diagnostics, or estimates.',
+        });
+      }
+    }
 
     const validStatuses = [
       'pending',
@@ -603,13 +657,27 @@ const updateBookingStatus = async (req, res) => {
           lastInspectionDate: getDateOffset(0),
           conditionNotes: `Maintenance completed (${updated.bookingCode}). Ready for rental dispatch.`,
         });
+        emitRealtimeEvent(
+          'vehicle:updated',
+          { action: 'available', vehicleId: updated.fleetVehicleId },
+          { workshopId: updated.workshop }
+        );
       }
+
+      const updateMessage =
+        status === 'completed' && updated.isFleetMaintenance
+          ? `Fleet work order ${updated.bookingCode} completed — vehicle released to Available pool!`
+          : `Work order ${updated.bookingCode} updated.`;
+
+      emitRealtimeEvent(
+        'booking:updated',
+        { booking: updated, message: updateMessage },
+        { workshopId: updated.workshop, userId: updated.customer }
+      );
+
       return res.json({
         success: true,
-        message:
-          status === 'completed' && updated.isFleetMaintenance
-            ? `Fleet work order ${updated.bookingCode} completed — vehicle released to Available pool!`
-            : `Work order ${updated.bookingCode} updated.`,
+        message: updateMessage,
         booking: updated,
       });
     }
@@ -633,29 +701,38 @@ const updateBookingStatus = async (req, res) => {
         fv.status = 'available';
         fv.lastInspectionDate = getDateOffset(0);
         fv.conditionNotes = `Maintenance completed (${updated.bookingCode}). Ready for rental dispatch.`;
+        emitRealtimeEvent(
+          'vehicle:updated',
+          { action: 'available', vehicle: fv },
+          { workshopId: updated.workshop }
+        );
       }
     }
     persistMemoryStore();
 
+    const updateMessage =
+      status === 'completed' && updated.isFleetMaintenance
+        ? `Fleet work order ${updated.bookingCode} completed — vehicle released to Available pool!`
+        : `Work order ${updated.bookingCode} updated.`;
+
+    emitRealtimeEvent(
+      'booking:updated',
+      { booking: updated, message: updateMessage },
+      { workshopId: updated.workshop, userId: updated.customer }
+    );
+
     return res.json({
       success: true,
-      message:
-        status === 'completed' && updated.isFleetMaintenance
-          ? `Fleet work order ${updated.bookingCode} completed — vehicle released to Available pool!`
-          : `Work order ${updated.bookingCode} updated.`,
+      message: updateMessage,
       booking: updated,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update booking.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PATCH /api/bookings/:id/estimate-response
-const respondToEstimate = async (req, res) => {
+const respondToEstimate = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { decision } = req.body; // 'approved' | 'declined'
@@ -707,20 +784,29 @@ const respondToEstimate = async (req, res) => {
       persistMemoryStore();
     }
 
+    const estimateMessage =
+      decision === 'approved'
+        ? `Additional work approved (+$${estAmount.toFixed(2)}). Mechanic notified.`
+        : 'Additional work estimate declined. Original quote unchanged.';
+
+    emitRealtimeEvent(
+      'estimate:responded',
+      {
+        booking,
+        decision,
+        amount: estAmount,
+        message: estimateMessage,
+      },
+      { workshopId: booking.workshop, userId: booking.customer }
+    );
+
     return res.json({
       success: true,
-      message:
-        decision === 'approved'
-          ? `Additional work approved (+$${estAmount.toFixed(2)}). Mechanic notified.`
-          : 'Additional work estimate declined. Original quote unchanged.',
+      message: estimateMessage,
       booking,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to process estimate response.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

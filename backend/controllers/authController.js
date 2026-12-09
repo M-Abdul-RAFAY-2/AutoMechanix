@@ -1,29 +1,12 @@
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const ServiceItem = require('../models/ServiceItem');
 const { getDbStatus, memoryStore, persistMemoryStore } = require('../config/db');
-
-const JWT_SECRET = process.env.JWT_SECRET || 'automechanix_super_secret_jwt_key_2026';
-
-const sanitizeUser = (userObj) => {
-  if (!userObj) return null;
-  const plain = userObj.toObject ? userObj.toObject() : { ...userObj };
-  delete plain.password;
-  return plain;
-};
-
-const signToken = (user) => {
-  return jwt.sign(
-    { id: String(user._id), email: user.email, role: user.role },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-};
+const { signToken, sanitizeUser } = require('../middleware/authMiddleware');
 
 // POST /api/auth/register
-const registerUser = async (req, res) => {
+const registerUser = async (req, res, next) => {
   try {
     const {
       name,
@@ -211,16 +194,12 @@ const registerUser = async (req, res) => {
       user: sanitizeUser(createdUser),
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to register user.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/auth/login
-const loginUser = async (req, res) => {
+const loginUser = async (req, res, next) => {
   try {
     const { email, password, expectedRole } = req.body;
     if (!email || !password) {
@@ -269,16 +248,12 @@ const loginUser = async (req, res) => {
       user: sanitizeUser(user),
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Login failed.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/auth/forgot-password
-const forgotPassword = async (req, res) => {
+const forgotPassword = async (req, res, next) => {
   try {
     const { email, newPassword } = req.body;
     if (!email || !newPassword) {
@@ -325,30 +300,19 @@ const forgotPassword = async (req, res) => {
       message: 'Password updated successfully. You can now sign in with your new password.',
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to reset password.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // GET /api/auth/me
-const getCurrentUser = async (req, res) => {
+const getCurrentUser = async (req, res, next) => {
   try {
-    let userId = req.query.userId;
-    const authHeader = req.headers.authorization;
-
-    if (!userId && authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      const decoded = jwt.verify(token, JWT_SECRET);
-      userId = decoded.id;
-    }
+    const userId = req.user?.id || req.query.userId;
 
     if (!userId) {
-      return res.status(400).json({
+      return res.status(401).json({
         success: false,
-        message: 'User ID or Bearer token required.',
+        message: 'Authentication required.',
       });
     }
 
@@ -369,23 +333,14 @@ const getCurrentUser = async (req, res) => {
       user: sanitizeUser(user),
     });
   } catch (error) {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid or expired session.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PUT /api/auth/profile
-const updateCustomerProfile = async (req, res) => {
+const updateCustomerProfile = async (req, res, next) => {
   try {
-    let userId = req.body.userId;
-    const authHeader = req.headers.authorization;
-    if (!userId && authHeader && authHeader.startsWith('Bearer ')) {
-      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-      userId = decoded.id;
-    }
+    const userId = req.user?.id || req.body.userId;
 
     if (!userId) {
       return res.status(401).json({ success: false, message: 'Authentication required.' });
@@ -480,16 +435,12 @@ const updateCustomerProfile = async (req, res) => {
       user: sanitizeUser(user),
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update profile.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // GET /api/auth/demo-accounts
-const getDemoAccounts = async (req, res) => {
+const getDemoAccounts = async (req, res, next) => {
   try {
     const { isMongoConnected } = getDbStatus();
     const allUsers = isMongoConnected ? await User.find({}).lean() : memoryStore.users;
@@ -501,11 +452,7 @@ const getDemoAccounts = async (req, res) => {
       defaultCredentialsNote: 'Seeded demo accounts use password: password123',
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to load demo accounts.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
@@ -516,4 +463,5 @@ module.exports = {
   getCurrentUser,
   updateCustomerProfile,
   getDemoAccounts,
+  sanitizeUser,
 };

@@ -6,7 +6,7 @@ const User = require('../models/User');
 const { getDbStatus, memoryStore, getDateOffset } = require('../config/db');
 
 // GET /api/analytics/owner/:workshopId
-const getOwnerAnalytics = async (req, res) => {
+const getOwnerAnalytics = async (req, res, next) => {
   try {
     const { workshopId } = req.params;
     const { isMongoConnected } = getDbStatus();
@@ -251,11 +251,7 @@ const getOwnerAnalytics = async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to load owner analytics.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

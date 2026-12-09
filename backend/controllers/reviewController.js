@@ -7,7 +7,7 @@ const RentalBooking = require('../models/RentalBooking');
 const { getDbStatus, memoryStore, persistMemoryStore } = require('../config/db');
 
 // GET /api/reviews
-const getReviews = async (req, res) => {
+const getReviews = async (req, res, next) => {
   try {
     const { workshopId, targetId, targetType } = req.query;
     const { isMongoConnected } = getDbStatus();
@@ -32,16 +32,12 @@ const getReviews = async (req, res) => {
       reviews,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to fetch reviews.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/reviews
-const createReview = async (req, res) => {
+const createReview = async (req, res, next) => {
   try {
     const {
       customerId,
@@ -157,11 +153,7 @@ const createReview = async (req, res) => {
       review: createdReview,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to publish review.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

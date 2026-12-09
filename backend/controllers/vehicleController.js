@@ -9,6 +9,7 @@ const {
   persistMemoryStore,
   getDateOffset,
 } = require('../config/db');
+const { emitRealtimeEvent } = require('../config/socket');
 
 const datesOverlap = (startA, endA, startB, endB) => {
   if (!startA || !endA || !startB || !endB) return false;
@@ -16,7 +17,7 @@ const datesOverlap = (startA, endA, startB, endB) => {
 };
 
 // GET /api/vehicles
-const getVehicles = async (req, res) => {
+const getVehicles = async (req, res, next) => {
   try {
     const {
       workshopId,
@@ -189,16 +190,12 @@ const getVehicles = async (req, res) => {
       vehicles,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to retrieve rental fleet.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/vehicles
-const createVehicle = async (req, res) => {
+const createVehicle = async (req, res, next) => {
   try {
     const {
       workshop,
@@ -296,9 +293,15 @@ const createVehicle = async (req, res) => {
 
     if (isMongoConnected) {
       const created = await RentalVehicle.create(payload);
+      const message = `${payload.year} ${payload.make} ${payload.model} added to rental fleet.`;
+      emitRealtimeEvent(
+        'vehicle:updated',
+        { action: 'created', vehicle: created, message },
+        { workshopId: workshop }
+      );
       return res.status(201).json({
         success: true,
-        message: `${payload.year} ${payload.make} ${payload.model} added to rental fleet.`,
+        message,
         vehicle: created,
       });
     }
@@ -311,22 +314,25 @@ const createVehicle = async (req, res) => {
     memoryStore.rentalVehicles.unshift(memVehicle);
     persistMemoryStore();
 
+    const message = `${payload.year} ${payload.make} ${payload.model} added to rental fleet.`;
+    emitRealtimeEvent(
+      'vehicle:updated',
+      { action: 'created', vehicle: memVehicle, message },
+      { workshopId: workshop }
+    );
+
     return res.status(201).json({
       success: true,
-      message: `${payload.year} ${payload.make} ${payload.model} added to rental fleet.`,
+      message,
       vehicle: memVehicle,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to add vehicle to fleet.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PUT /api/vehicles/:id
-const updateVehicle = async (req, res) => {
+const updateVehicle = async (req, res, next) => {
   try {
     const { id } = req.params;
     const updates = { ...req.body };
@@ -360,6 +366,11 @@ const updateVehicle = async (req, res) => {
       if (!updated) {
         return res.status(404).json({ success: false, message: 'Vehicle not found.' });
       }
+      emitRealtimeEvent(
+        'vehicle:updated',
+        { action: 'updated', vehicle: updated, message: 'Fleet vehicle updated.' },
+        { workshopId: updated.workshop }
+      );
       return res.json({
         success: true,
         message: 'Fleet vehicle updated.',
@@ -381,22 +392,25 @@ const updateVehicle = async (req, res) => {
     };
     persistMemoryStore();
 
+    const updatedVehicle = memoryStore.rentalVehicles[idx];
+    emitRealtimeEvent(
+      'vehicle:updated',
+      { action: 'updated', vehicle: updatedVehicle, message: 'Fleet vehicle updated.' },
+      { workshopId: updatedVehicle.workshop }
+    );
+
     return res.json({
       success: true,
       message: 'Fleet vehicle updated.',
-      vehicle: memoryStore.rentalVehicles[idx],
+      vehicle: updatedVehicle,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update vehicle.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // DELETE /api/vehicles/:id
-const deleteVehicle = async (req, res) => {
+const deleteVehicle = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { isMongoConnected } = getDbStatus();
@@ -406,6 +420,11 @@ const deleteVehicle = async (req, res) => {
       if (!deleted) {
         return res.status(404).json({ success: false, message: 'Vehicle not found.' });
       }
+      emitRealtimeEvent(
+        'vehicle:updated',
+        { action: 'deleted', vehicleId: id, message: 'Vehicle removed from fleet.' },
+        { workshopId: deleted.workshop }
+      );
       return res.json({
         success: true,
         message: 'Vehicle removed from fleet.',
@@ -419,8 +438,14 @@ const deleteVehicle = async (req, res) => {
     if (idx === -1) {
       return res.status(404).json({ success: false, message: 'Vehicle not found.' });
     }
-    memoryStore.rentalVehicles.splice(idx, 1);
+    const [removedVehicle] = memoryStore.rentalVehicles.splice(idx, 1);
     persistMemoryStore();
+
+    emitRealtimeEvent(
+      'vehicle:updated',
+      { action: 'deleted', vehicleId: id, message: 'Vehicle removed from fleet.' },
+      { workshopId: removedVehicle?.workshop }
+    );
 
     return res.json({
       success: true,
@@ -428,16 +453,12 @@ const deleteVehicle = async (req, res) => {
       deletedId: id,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to remove vehicle.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/vehicles/:id/send-to-maintenance
-const sendVehicleToMaintenance = async (req, res) => {
+const sendVehicleToMaintenance = async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -532,18 +553,26 @@ const sendVehicleToMaintenance = async (req, res) => {
       persistMemoryStore();
     }
 
+    const message = `${vehicle.year} ${vehicle.make} ${vehicle.model} dispatched to ${bayAssigned} (${bookingCode}).`;
+    emitRealtimeEvent(
+      'vehicle:updated',
+      { action: 'maintenance', vehicle, workOrder: createdOrder, message },
+      { workshopId: vehicle.workshop }
+    );
+    emitRealtimeEvent(
+      'booking:created',
+      { booking: createdOrder, message },
+      { workshopId: vehicle.workshop }
+    );
+
     return res.status(201).json({
       success: true,
-      message: `${vehicle.year} ${vehicle.make} ${vehicle.model} dispatched to ${bayAssigned} (${bookingCode}).`,
+      message,
       vehicle,
       workOrder: createdOrder,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to dispatch vehicle to repair bay.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

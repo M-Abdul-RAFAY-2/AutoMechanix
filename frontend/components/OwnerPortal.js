@@ -29,10 +29,14 @@ import {
   TrendingUp,
   Sparkles,
   Check,
+  MessageSquare,
+  Wifi,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
 import LocalityMap from './LocalityMap';
 import BrandLogo from './BrandLogo';
+import { getSocket } from './socketClient';
+import BookingChatDrawer from './BookingChatDrawer';
 
 const getDateOffsetStr = (offsetDays = 0) => {
   const d = new Date();
@@ -104,6 +108,7 @@ export default function OwnerPortal({
   triggerNewWorkOrder,
   triggerNewVehicle,
   externalSearchHint,
+  isSocketConnected = false,
 }) {
   const workshopId = activeWorkshop?._id;
 
@@ -253,12 +258,20 @@ export default function OwnerPortal({
 
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [realtimeBanner, setRealtimeBanner] = useState('');
+  const [chatBooking, setChatBooking] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const showToast = (msg) => {
     setToastMsg(msg);
     setErrorMsg('');
     setTimeout(() => setToastMsg(''), 4000);
+  };
+
+  const showRealtimeBanner = (msg) => {
+    if (!msg) return;
+    setRealtimeBanner(msg);
+    setTimeout(() => setRealtimeBanner(''), 5000);
   };
 
   // Fetch all owner operational data
@@ -346,10 +359,86 @@ export default function OwnerPortal({
     if (externalSearchHint.tab === 'inventory') setInventorySearch(externalSearchHint.query || '');
   }, [externalSearchHint]);
 
-  const refreshEverything = () => {
+  const refreshEverything = useCallback(() => {
     fetchAllOwnerData();
     if (onCatalogOrProfileChanged) onCatalogOrProfileChanged();
-  };
+  }, [fetchAllOwnerData, onCatalogOrProfileChanged]);
+
+  // Subscribe to real-time Socket.IO events for this workshop hub
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket || !workshopId) return undefined;
+
+    const handleBookingCreated = (payload) => {
+      const b = payload?.booking;
+      if (b && String(b.workshop) !== String(workshopId)) return;
+      showRealtimeBanner(
+        `New repair booking received (${b?.bookingCode || 'Work Order'}) from ${
+          b?.customerName || 'Customer'
+        }`
+      );
+      refreshEverything();
+    };
+
+    const handleBookingUpdated = (payload) => {
+      const b = payload?.booking;
+      if (b && String(b.workshop) !== String(workshopId)) return;
+      showRealtimeBanner(
+        `Booking ${b?.bookingCode || ''} status updated to ${String(
+          b?.status || ''
+        ).replace('_', ' ')}`
+      );
+      refreshEverything();
+    };
+
+    const handleEstimateResponded = (payload) => {
+      const b = payload?.booking;
+      if (b && String(b.workshop) !== String(workshopId)) return;
+      const decisionLabel = payload?.decision === 'approved' ? 'approved' : 'declined';
+      showRealtimeBanner(
+        `Estimate ${decisionLabel} by customer for ${b?.bookingCode || 'work order'}`
+      );
+      refreshEverything();
+    };
+
+    const handleRentalUpdated = (payload) => {
+      const r = payload?.rental;
+      if (r && String(r.workshop) !== String(workshopId)) return;
+      showRealtimeBanner(
+        payload?.message || `Rental ${r?.rentalCode || ''} updated in real time`
+      );
+      refreshEverything();
+    };
+
+    const handleVehicleUpdated = () => {
+      refreshEverything();
+    };
+
+    const handleIncomingChat = (msg) => {
+      if (!msg || String(msg.workshopId) !== String(workshopId)) return;
+      if (msg.senderRole === 'customer') {
+        showRealtimeBanner(
+          `New message from ${msg.senderName} (${msg.bookingCode || 'Work Order'}): "${msg.text}"`
+        );
+      }
+    };
+
+    socket.on('booking:created', handleBookingCreated);
+    socket.on('booking:updated', handleBookingUpdated);
+    socket.on('estimate:responded', handleEstimateResponded);
+    socket.on('rental:updated', handleRentalUpdated);
+    socket.on('vehicle:updated', handleVehicleUpdated);
+    socket.on('booking:message', handleIncomingChat);
+
+    return () => {
+      socket.off('booking:created', handleBookingCreated);
+      socket.off('booking:updated', handleBookingUpdated);
+      socket.off('estimate:responded', handleEstimateResponded);
+      socket.off('rental:updated', handleRentalUpdated);
+      socket.off('vehicle:updated', handleVehicleUpdated);
+      socket.off('booking:message', handleIncomingChat);
+    };
+  }, [workshopId, refreshEverything]);
 
   // --- WORK ORDER HANDLERS ---
   const handleUpdateBooking = async (bookingId, updates) => {
@@ -807,6 +896,24 @@ export default function OwnerPortal({
 
   return (
     <div className="space-y-6">
+      {/* Real-Time Live Socket Notification Banner */}
+      {realtimeBanner && (
+        <div
+          data-testid="realtime-toast-banner"
+          className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs font-medium flex items-center justify-between shadow-subtle"
+        >
+          <div className="flex items-center gap-2">
+            <Wifi className="w-4 h-4 text-blue-600 shrink-0 animate-pulse" />
+            <span>
+              <strong>Live Update:</strong> {realtimeBanner}
+            </span>
+          </div>
+          <button type="button" onClick={() => setRealtimeBanner('')}>
+            <X className="w-4 h-4 text-blue-500" />
+          </button>
+        </div>
+      )}
+
       {/* Notifications */}
       {toastMsg && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-center justify-between shadow-subtle">
@@ -1510,6 +1617,14 @@ export default function OwnerPortal({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setChatBooking(booking)}
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Live Chat</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => openDviModal(booking)}
@@ -3645,6 +3760,17 @@ export default function OwnerPortal({
           </div>
         </div>
       )}
+      <BookingChatDrawer
+        isOpen={Boolean(chatBooking)}
+        onClose={() => setChatBooking(null)}
+        booking={chatBooking}
+        currentUser={{
+          _id: workshopId,
+          name: activeWorkshop?.workshopName || activeWorkshop?.ownerName || 'Workshop Hub',
+          role: 'business_owner',
+        }}
+        isSocketConnected={isSocketConnected}
+      />
     </div>
   );
 }

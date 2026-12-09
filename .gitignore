@@ -11,8 +11,14 @@ node_modules/
 .env.production.local
 
 # Next.js build output
+.next/
 frontend/.next/
 frontend/out/
+
+# Test coverage outputs
+coverage/
+backend/coverage/
+frontend/coverage/
 
 # Production build outputs
 dist/

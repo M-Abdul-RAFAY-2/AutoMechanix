@@ -9,6 +9,7 @@ const {
   persistMemoryStore,
   getDateOffset,
 } = require('../config/db');
+const { emitRealtimeEvent } = require('../config/socket');
 
 const INSURANCE_RATES = {
   basic: 0,
@@ -35,7 +36,7 @@ const datesOverlap = (startA, endA, startB, endB) =>
   startA <= endB && endA >= startB;
 
 // GET /api/rentals
-const getRentals = async (req, res) => {
+const getRentals = async (req, res, next) => {
   try {
     const { workshopId, customerId, status, search, vehicleId } = req.query;
     const { isMongoConnected } = getDbStatus();
@@ -112,16 +113,12 @@ const getRentals = async (req, res) => {
       rentals,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to retrieve rental reservations.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/rentals
-const createRental = async (req, res) => {
+const createRental = async (req, res, next) => {
   try {
     const {
       customerId,
@@ -282,9 +279,15 @@ const createRental = async (req, res) => {
 
     if (isMongoConnected) {
       const created = await RentalBooking.create(payload);
+      const message = `Rental ${rentalCode} confirmed for ${vehicle.year} ${vehicle.make} ${vehicle.model} (${days} day${days > 1 ? 's' : ''}).`;
+      emitRealtimeEvent(
+        'rental:updated',
+        { action: 'created', rental: created, message },
+        { workshopId: vehicle.workshop, userId: payload.customer }
+      );
       return res.status(201).json({
         success: true,
-        message: `Rental ${rentalCode} confirmed for ${vehicle.year} ${vehicle.make} ${vehicle.model} (${days} day${days > 1 ? 's' : ''}).`,
+        message,
         rental: created,
       });
     }
@@ -297,25 +300,40 @@ const createRental = async (req, res) => {
     memoryStore.rentalBookings.unshift(memRental);
     persistMemoryStore();
 
+    const message = `Rental ${rentalCode} confirmed for ${vehicle.year} ${vehicle.make} ${vehicle.model} (${days} day${days > 1 ? 's' : ''}).`;
+    emitRealtimeEvent(
+      'rental:updated',
+      { action: 'created', rental: memRental, message },
+      { workshopId: vehicle.workshop, userId: payload.customer }
+    );
+
     return res.status(201).json({
       success: true,
-      message: `Rental ${rentalCode} confirmed for ${vehicle.year} ${vehicle.make} ${vehicle.model} (${days} day${days > 1 ? 's' : ''}).`,
+      message,
       rental: memRental,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to create rental reservation.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PATCH /api/rentals/:id/status
-const updateRentalStatus = async (req, res) => {
+const updateRentalStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status, returnDate, staffNotes, paymentStatus } = req.body;
+
+    // Enforce RBAC: customers can only cancel or extend their own rental dates
+    if (req.user?.role === 'customer') {
+      const hasOwnerFields = staffNotes !== undefined || paymentStatus !== undefined;
+      const hasDisallowedStatus = status && status !== 'cancelled';
+      if (hasOwnerFields || hasDisallowedStatus) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied. Only workshop owners can modify rental payment or staff status.',
+        });
+      }
+    }
     const { isMongoConnected } = getDbStatus();
 
     const rental = isMongoConnected
@@ -382,22 +400,25 @@ const updateRentalStatus = async (req, res) => {
       persistMemoryStore();
     }
 
+    const message = `Rental ${rental.rentalCode} updated.`;
+    emitRealtimeEvent(
+      'rental:updated',
+      { action: 'status_updated', rental, message },
+      { workshopId: rental.workshop, userId: rental.customer }
+    );
+
     return res.json({
       success: true,
-      message: `Rental ${rental.rentalCode} updated.`,
+      message,
       rental,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update rental reservation.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/rentals/:id/checkout (Pickup inspection & key handoff)
-const checkoutRental = async (req, res) => {
+const checkoutRental = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { odometer, fuelLevel = 100, exteriorCondition = 'Clean, no damage', notes = '' } =
@@ -447,22 +468,32 @@ const checkoutRental = async (req, res) => {
       persistMemoryStore();
     }
 
+    const message = `Checked out ${rental.rentalCode} — keys handed over and vehicle marked Rented.`;
+    emitRealtimeEvent(
+      'rental:updated',
+      { action: 'checkout', rental, vehicle, message },
+      { workshopId: rental.workshop, userId: rental.customer }
+    );
+    if (vehicle) {
+      emitRealtimeEvent(
+        'vehicle:updated',
+        { action: 'rented', vehicle },
+        { workshopId: rental.workshop }
+      );
+    }
+
     return res.json({
       success: true,
-      message: `Checked out ${rental.rentalCode} — keys handed over and vehicle marked Rented.`,
+      message,
       rental,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to complete rental checkout.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/rentals/:id/checkin (Return inspection + optional Damage Report & Auto-Repair Work Order!)
-const checkinRental = async (req, res) => {
+const checkinRental = async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -594,20 +625,38 @@ const checkinRental = async (req, res) => {
       persistMemoryStore();
     }
 
+    const message = createdRepairOrder
+      ? `Rental ${rental.rentalCode} returned. Damage work order ${createdRepairOrder.bookingCode} automatically dispatched to shop!`
+      : `Rental ${rental.rentalCode} checked in cleanly. Deposit processed.`;
+
+    emitRealtimeEvent(
+      'rental:updated',
+      { action: 'checkin', rental, vehicle, repairOrder: createdRepairOrder, message },
+      { workshopId: rental.workshop, userId: rental.customer }
+    );
+    if (vehicle) {
+      emitRealtimeEvent(
+        'vehicle:updated',
+        { action: vehicle.status, vehicle },
+        { workshopId: rental.workshop }
+      );
+    }
+    if (createdRepairOrder) {
+      emitRealtimeEvent(
+        'booking:created',
+        { booking: createdRepairOrder, message },
+        { workshopId: rental.workshop }
+      );
+    }
+
     return res.json({
       success: true,
-      message: createdRepairOrder
-        ? `Rental ${rental.rentalCode} returned. Damage work order ${createdRepairOrder.bookingCode} automatically dispatched to shop!`
-        : `Rental ${rental.rentalCode} checked in cleanly. Deposit processed.`,
+      message,
       rental,
       repairOrder: createdRepairOrder,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to process rental return check-in.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

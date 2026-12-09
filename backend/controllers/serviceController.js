@@ -4,7 +4,7 @@ const User = require('../models/User');
 const { getDbStatus, memoryStore, persistMemoryStore } = require('../config/db');
 
 // GET /api/services
-const getServiceItems = async (req, res) => {
+const getServiceItems = async (req, res, next) => {
   try {
     const {
       workshopId,
@@ -123,16 +123,12 @@ const getServiceItems = async (req, res) => {
       items,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to fetch services and parts catalog.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // POST /api/services
-const createServiceItem = async (req, res) => {
+const createServiceItem = async (req, res, next) => {
   try {
     const {
       workshop,
@@ -231,16 +227,12 @@ const createServiceItem = async (req, res) => {
       item: memItem,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to create catalog item.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PUT /api/services/:id
-const updateServiceItem = async (req, res) => {
+const updateServiceItem = async (req, res, next) => {
   try {
     const { id } = req.params;
     const updates = { ...req.body };
@@ -306,16 +298,12 @@ const updateServiceItem = async (req, res) => {
       item: memoryStore.serviceItems[idx],
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update catalog item.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // PATCH /api/services/:id/stock
-const adjustStock = async (req, res) => {
+const adjustStock = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { delta = 0, setQuantity } = req.body;
@@ -359,16 +347,12 @@ const adjustStock = async (req, res) => {
       item,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to adjust stock.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 
 // DELETE /api/services/:id
-const deleteServiceItem = async (req, res) => {
+const deleteServiceItem = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { isMongoConnected } = getDbStatus();
@@ -404,11 +388,7 @@ const deleteServiceItem = async (req, res) => {
       deletedId: id,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to delete catalog item.',
-      error: error.message,
-    });
+    return next(error);
   }
 };
 

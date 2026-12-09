@@ -150,12 +150,14 @@ export default function AuthModal({ onAuthSuccess }) {
       .catch(() => {});
   }, []);
 
-  const completePrototypeLogin = (userObj) => {
+  const saveSessionAndProceed = (res) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('automechanix_demo_user', JSON.stringify(userObj));
-      window.localStorage.setItem('automechanix_token', 'prototype-demo-token');
+      window.localStorage.removeItem('automechanix_demo_user');
+      if (res?.token) {
+        window.localStorage.setItem('automechanix_token', res.token);
+      }
     }
-    onAuthSuccess(userObj);
+    onAuthSuccess(res.user);
   };
 
   const handleSelectPortalRole = (role) => {
@@ -201,17 +203,28 @@ export default function AuthModal({ onAuthSuccess }) {
     setErrorMsg('');
     setSuccessMsg('');
 
-    const preset = PROTOTYPE_ACCOUNTS[selectedPortalRole] || PROTOTYPE_ACCOUNTS.customer;
-    const normalizedEmail = (email.trim() || preset.email).toLowerCase();
-    const matchedDemo = demoAccounts.find(
-      (acc) => acc.email?.toLowerCase() === normalizedEmail
-    );
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      setErrorMsg('Email address and password are required.');
+      return;
+    }
 
-    const demoUser = matchedDemo
-      ? { ...preset, ...matchedDemo, role: selectedPortalRole }
-      : { ...preset, email: normalizedEmail };
-
-    completePrototypeLogin(demoUser);
+    setLoading(true);
+    try {
+      const res = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: normalizedEmail,
+          password,
+          expectedRole: selectedPortalRole,
+        }),
+      });
+      saveSessionAndProceed(res);
+    } catch (err) {
+      setErrorMsg(err.message || 'Unable to sign in. Please check your credentials.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleRegisterSubmit = async (e) => {
@@ -219,6 +232,10 @@ export default function AuthModal({ onAuthSuccess }) {
     setErrorMsg('');
     setSuccessMsg('');
 
+    if (!name.trim() || !email.trim()) {
+      setErrorMsg('Full name and email address are required.');
+      return;
+    }
     if (password.length < 6) {
       setErrorMsg('Password must be at least 6 characters long.');
       return;
@@ -228,38 +245,45 @@ export default function AuthModal({ onAuthSuccess }) {
       return;
     }
 
-    const preset = PROTOTYPE_ACCOUNTS[selectedPortalRole] || PROTOTYPE_ACCOUNTS.customer;
     const isOwnerRole = selectedPortalRole === 'business_owner';
-    const customUser = {
-      ...preset,
-      name: name.trim() || preset.name,
-      email: email.trim().toLowerCase() || preset.email,
-      phone: phone.trim() || preset.phone,
-      role: selectedPortalRole,
-      ...(isOwnerRole
-        ? {
-            workshopProfile: {
-              ...preset.workshopProfile,
-              workshopName: workshopName.trim() || preset.workshopProfile.workshopName,
-              specialty: specialty.trim() || preset.workshopProfile.specialty,
-              address: address.trim() || preset.workshopProfile.address,
-              city: city.trim() || preset.workshopProfile.city,
-              bayCount: Number(bayCount) || preset.workshopProfile.bayCount,
-              offersRentals,
-              offersRepairs,
-            },
-          }
-        : {
-            vehicleInfo: {
-              make: vehicleMake.trim() || preset.vehicleInfo.make,
-              model: vehicleModel.trim() || preset.vehicleInfo.model,
-              year: Number(vehicleYear) || preset.vehicleInfo.year,
-              licensePlate: licensePlate.trim().toUpperCase() || preset.vehicleInfo.licensePlate,
-            },
-          }),
-    };
-
-    completePrototypeLogin(customUser);
+    setLoading(true);
+    try {
+      const res = await apiRequest('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          role: selectedPortalRole,
+          phone: phone.trim(),
+          ...(isOwnerRole
+            ? {
+                workshopName: workshopName.trim(),
+                specialty: specialty.trim(),
+                address: address.trim(),
+                city: city.trim(),
+                bayCount: Number(bayCount) || 4,
+                offersRentals,
+                offersRepairs,
+                latitude: Number(latitude) || 40.7527,
+                longitude: Number(longitude) || -73.9772,
+              }
+            : {
+                vehicleMake: vehicleMake.trim(),
+                vehicleModel: vehicleModel.trim(),
+                vehicleYear: Number(vehicleYear) || 2023,
+                licensePlate: licensePlate.trim().toUpperCase(),
+                driverLicenseNumber: driverLicenseNumber.trim().toUpperCase(),
+                driverLicenseState: driverLicenseState.trim().toUpperCase(),
+              }),
+        }),
+      });
+      saveSessionAndProceed(res);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to create account.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleForgotSubmit = async (e) => {
@@ -916,13 +940,28 @@ export default function AuthModal({ onAuthSuccess }) {
                       <button
                         key={acc._id}
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           setEmail(acc.email);
                           setPassword(HARDCODED_PASSWORD);
                           setErrorMsg('');
-                          const preset =
-                            PROTOTYPE_ACCOUNTS[acc.role] || PROTOTYPE_ACCOUNTS.customer;
-                          completePrototypeLogin({ ...preset, ...acc });
+                          setLoading(true);
+                          try {
+                            const res = await apiRequest('/auth/login', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                email: acc.email,
+                                password: HARDCODED_PASSWORD,
+                                expectedRole: acc.role,
+                              }),
+                            });
+                            saveSessionAndProceed(res);
+                          } catch (err) {
+                            setErrorMsg(
+                              err.message || 'Demo login failed. Ensure backend server is running.'
+                            );
+                          } finally {
+                            setLoading(false);
+                          }
                         }}
                         className={`w-full px-3 py-2 rounded-lg border text-left flex items-center justify-between text-xs transition-colors ${
                           email === acc.email
