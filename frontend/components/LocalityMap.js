@@ -281,7 +281,7 @@ export default function LocalityMap({
     .join(' ');
 
   return (
-    <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-card">
+    <div className="relative z-0 isolate rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-card">
       {/* Top Map Control Bar */}
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2">
