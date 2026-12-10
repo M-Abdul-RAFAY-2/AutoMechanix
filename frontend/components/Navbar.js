@@ -355,7 +355,7 @@ export default function Navbar({
       </aside>
 
       {/* STICKY TOP DASHBOARD HEADER (ALL SCREEN SIZES: MOBILE, TABLET & DESKTOP!) */}
-      <header className="sticky top-0 z-30 lg:pl-64 bg-white/92 backdrop-blur-md border-b border-slate-200/90 shadow-subtle">
+      <header className="sticky top-0 z-30 lg:pl-64 bg-white border-b border-slate-200 shadow-subtle">
         <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           {/* Left: Mobile Drawer Button + Brand Mark + Sticky Context Title */}
           <div className="flex items-center gap-3 min-w-0">
