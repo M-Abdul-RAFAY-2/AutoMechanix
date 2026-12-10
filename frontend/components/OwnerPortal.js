@@ -3081,7 +3081,7 @@ export default function OwnerPortal({
 
       {/* 1. Walk-In / Manual Work Order Modal */}
       {isNewOrderOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
           <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden my-6">
             <div className="px-5 py-4 bg-obsidian-950 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3250,7 +3250,7 @@ export default function OwnerPortal({
 
       {/* 2. Digital Vehicle Inspection (DVI) & Additional Estimate Modal */}
       {dviBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4 overflow-y-auto">
           <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden my-6">
             <div className="px-5 py-4 bg-obsidian-950 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3389,7 +3389,7 @@ export default function OwnerPortal({
 
       {/* 3. Dispatch Fleet Vehicle to Repair Bay Modal */}
       {maintVehicle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
           <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden">
             <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
               <div>
@@ -3504,7 +3504,7 @@ export default function OwnerPortal({
 
       {/* 4. Rental Pickup Check-Out Modal */}
       {checkoutTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
           <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden">
             <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
               <div>
@@ -3605,7 +3605,7 @@ export default function OwnerPortal({
 
       {/* 5. Rental Return Check-In & Damage Assessment Modal */}
       {checkinTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
+        <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
           <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-floating overflow-hidden">
             <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
               <div>

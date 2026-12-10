@@ -103,7 +103,7 @@ export default function BookingChatDrawer({
   const quickReplies = isOwner ? OWNER_QUICK_REPLIES : CUSTOMER_QUICK_REPLIES;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 !mt-0 flex justify-end bg-slate-950/50 backdrop-blur-[2px]">
       <div className="w-full max-w-md bg-white h-full shadow-floating border-l border-slate-200 flex flex-col">
         {/* Header */}
         <div className="px-5 py-4 bg-obsidian-950 text-white flex items-center justify-between gap-3">
