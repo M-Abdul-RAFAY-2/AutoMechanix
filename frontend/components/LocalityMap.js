@@ -12,7 +12,15 @@ import {
   Calendar,
   Car,
   ShieldCheck,
+  Layers,
+  AlertTriangle,
 } from 'lucide-react';
+import {
+  getGoogleMapsApiKey,
+  hasGoogleMapsAuthFailed,
+  loadGoogleMapsApi,
+  subscribeGoogleMapsAuthFailure,
+} from './googleMapsLoader';
 
 const TILE_SIZE = 256;
 
@@ -50,6 +58,118 @@ const VECTOR_DISTRICTS = [
   { name: 'HOBOKEN', lat: 40.744, lng: -74.0324 },
 ];
 
+function escapeXml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function toSize(googleMaps, width, height) {
+  return googleMaps?.Size
+    ? new googleMaps.Size(width, height)
+    : { width, height };
+}
+
+function toPoint(googleMaps, x, y) {
+  return googleMaps?.Point ? new googleMaps.Point(x, y) : { x, y };
+}
+
+function buildWorkshopMarkerIcon(googleMaps, workshop, isSelected) {
+  const parts = String(workshop?.workshopName || 'Repair Hub')
+    .trim()
+    .split(/\s+/);
+  const rawShortName = `${parts[0] || ''} ${parts[1] || ''}`.trim();
+  const shortName =
+    rawShortName.length > 18 ? `${rawShortName.slice(0, 17)}…` : rawShortName;
+  const rateText = workshop?.startingDailyRate
+    ? `$${workshop.startingDailyRate}/d`
+    : '';
+
+  const nameWidth = Math.max(58, shortName.length * 6.8);
+  const rateWidth = rateText ? rateText.length * 6.5 + 14 : 0;
+  const width = Math.round(28 + nameWidth + (rateWidth ? rateWidth + 6 : 0) + 10);
+  const pillHeight = 28;
+  const totalHeight = 36;
+  const centerX = Math.round(width / 2);
+
+  const bg = isSelected ? '#2563EB' : '#FFFFFF';
+  const border = isSelected ? '#1D4ED8' : '#CBD5E1';
+  const textColor = isSelected ? '#FFFFFF' : '#0F172A';
+  const iconColor = isSelected ? '#DBEAFE' : '#2563EB';
+  const rateBg = isSelected ? '#1D4ED8' : '#F1F5F9';
+  const rateColor = isSelected ? '#FFFFFF' : '#334155';
+
+  const rateX = Math.round(26 + nameWidth);
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalHeight}" viewBox="0 0 ${width} ${totalHeight}">
+  <rect x="1" y="1" width="${width - 2}" height="${pillHeight}" rx="10" fill="${bg}" stroke="${border}" stroke-width="1.5"/>
+  <path d="M ${centerX - 5} ${pillHeight} L ${centerX} ${totalHeight - 1} L ${centerX + 5} ${pillHeight} Z" fill="${bg}" stroke="${border}" stroke-width="1.2"/>
+  <rect x="2" y="${pillHeight - 3}" width="${width - 4}" height="4" fill="${bg}"/>
+  <circle cx="15" cy="15" r="4" fill="${iconColor}"/>
+  <text x="24" y="19" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-weight="700" fill="${textColor}">${escapeXml(
+    shortName
+  )}</text>
+  ${
+    rateText
+      ? `<rect x="${rateX}" y="6" width="${rateWidth}" height="18" rx="5" fill="${rateBg}"/>
+         <text x="${Math.round(
+           rateX + rateWidth / 2
+         )}" y="18.5" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" font-weight="700" fill="${rateColor}">${escapeXml(
+          rateText
+        )}</text>`
+      : ''
+  }
+</svg>`.trim();
+
+  return {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+    scaledSize: toSize(googleMaps, width, totalHeight),
+    anchor: toPoint(googleMaps, centerX, totalHeight - 1),
+  };
+}
+
+function buildUserLocationIcon(googleMaps) {
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
+  <circle cx="14" cy="14" r="12" fill="#3B82F6" fill-opacity="0.22"/>
+  <circle cx="14" cy="14" r="7" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+</svg>`.trim();
+
+  return {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+    scaledSize: toSize(googleMaps, 28, 28),
+    anchor: toPoint(googleMaps, 14, 14),
+  };
+}
+
+function buildPickerPinIcon(googleMaps, lat, lng) {
+  const label = `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
+  const width = Math.max(132, Math.round(label.length * 6.8 + 34));
+  const pillHeight = 28;
+  const totalHeight = 36;
+  const centerX = Math.round(width / 2);
+
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalHeight}" viewBox="0 0 ${width} ${totalHeight}">
+  <rect x="1" y="1" width="${width - 2}" height="${pillHeight}" rx="10" fill="#2563EB" stroke="#1D4ED8" stroke-width="1.5"/>
+  <path d="M ${centerX - 5} ${pillHeight} L ${centerX} ${totalHeight - 1} L ${centerX + 5} ${pillHeight} Z" fill="#2563EB"/>
+  <circle cx="14" cy="15" r="4.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <circle cx="14" cy="15" r="1.5" fill="#FFFFFF"/>
+  <text x="24" y="19" font-family="ui-monospace,monospace" font-size="11" font-weight="700" fill="#FFFFFF">${escapeXml(
+    label
+  )}</text>
+</svg>`.trim();
+
+  return {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+    scaledSize: toSize(googleMaps, width, totalHeight),
+    anchor: toPoint(googleMaps, centerX, totalHeight - 1),
+  };
+}
+
 export default function LocalityMap({
   workshops = [],
   selectedWorkshopId,
@@ -64,13 +184,26 @@ export default function LocalityMap({
   pickerCoords = null,
   onPickCoordinates = null,
 }) {
+  const apiKey = getGoogleMapsApiKey();
   const containerRef = useRef(null);
+  const googleMapContainerRef = useRef(null);
+  const googleMapRef = useRef(null);
+  const workshopMarkersRef = useRef([]);
+  const userMarkerRef = useRef(null);
+  const radiusCircleRef = useRef(null);
+  const pickerMarkerRef = useRef(null);
+
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 470 });
   const [zoom, setZoom] = useState(12);
   const [center, setCenter] = useState({
     lat: userLocation?.lat || 40.738,
     lng: userLocation?.lng || -73.992,
   });
+  const [mapProvider, setMapProvider] = useState(() =>
+    !apiKey || hasGoogleMapsAuthFailed() ? 'fallback' : 'loading'
+  );
+  const [mapErrorReason, setMapErrorReason] = useState('');
+  const [mapTypeId, setMapTypeId] = useState('roadmap');
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({
     x: 0,
@@ -80,6 +213,37 @@ export default function LocalityMap({
     moved: false,
   });
   const [locating, setLocating] = useState(false);
+
+  const latestPropsRef = useRef({
+    pickerMode,
+    onPickCoordinates,
+    onSelectWorkshop,
+  });
+  latestPropsRef.current = {
+    pickerMode,
+    onPickCoordinates,
+    onSelectWorkshop,
+  };
+
+  const latestCenterRef = useRef(center);
+  latestCenterRef.current = center;
+  const latestZoomRef = useRef(zoom);
+  latestZoomRef.current = zoom;
+  const latestMapTypeRef = useRef(mapTypeId);
+  latestMapTypeRef.current = mapTypeId;
+
+  const panToCoords = useCallback((coords, nextZoom) => {
+    setCenter(coords);
+    if (typeof nextZoom === 'number') {
+      setZoom(nextZoom);
+    }
+    if (googleMapRef.current) {
+      googleMapRef.current.panTo?.(coords);
+      if (typeof nextZoom === 'number') {
+        googleMapRef.current.setZoom?.(nextZoom);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const updateSize = () => {
@@ -95,15 +259,145 @@ export default function LocalityMap({
     return () => window.removeEventListener('resize', updateSize);
   }, []);
 
+  // Load Google Maps JavaScript API when key is configured
   useEffect(() => {
-    if (pickerMode && pickerCoords?.lat && pickerCoords?.lng) {
-      setCenter({
-        lat: Number(pickerCoords.lat),
-        lng: Number(pickerCoords.lng),
-      });
+    if (!apiKey) {
+      setMapProvider('fallback');
+      setMapErrorReason('');
+      return;
     }
-  }, [pickerMode, pickerCoords?.lat, pickerCoords?.lng]);
+    if (hasGoogleMapsAuthFailed()) {
+      setMapProvider('fallback');
+      setMapErrorReason(
+        'Google Maps authentication failed — verify Maps JavaScript API & billing in Google Cloud Console'
+      );
+      return;
+    }
 
+    let isMounted = true;
+    setMapProvider('loading');
+    setMapErrorReason('');
+
+    const unsubscribeAuth = subscribeGoogleMapsAuthFailure(() => {
+      if (!isMounted) return;
+      setMapProvider('fallback');
+      setMapErrorReason(
+        'Google Maps authentication failed — verify Maps JavaScript API & billing in Google Cloud Console'
+      );
+    });
+
+    loadGoogleMapsApi(apiKey)
+      .then(() => {
+        if (!isMounted) return;
+        if (hasGoogleMapsAuthFailed()) {
+          setMapProvider('fallback');
+          setMapErrorReason(
+            'Google Maps authentication failed — verify Maps JavaScript API & billing in Google Cloud Console'
+          );
+          return;
+        }
+        setMapProvider('google');
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setMapProvider('fallback');
+        setMapErrorReason('Google Maps could not load — using offline vector map');
+      });
+
+    return () => {
+      isMounted = false;
+      unsubscribeAuth();
+    };
+  }, [apiKey]);
+
+  // Initialize Google Map instance once script is ready
+  useEffect(() => {
+    if (mapProvider !== 'google') return;
+    const container = googleMapContainerRef.current;
+    const googleMaps = typeof window !== 'undefined' ? window.google?.maps : null;
+    if (!container || !googleMaps?.Map) return;
+
+    const map = new googleMaps.Map(container, {
+      center: latestCenterRef.current,
+      zoom: latestZoomRef.current,
+      mapTypeId: latestMapTypeRef.current,
+      disableDefaultUI: true,
+      clickableIcons: false,
+      gestureHandling: 'greedy',
+    });
+    googleMapRef.current = map;
+
+    map.addListener?.('idle', () => {
+      const mapCenter = map.getCenter?.();
+      if (mapCenter) {
+        const nextLat = Number(mapCenter.lat().toFixed(6));
+        const nextLng = Number(mapCenter.lng().toFixed(6));
+        if (Number.isFinite(nextLat) && Number.isFinite(nextLng)) {
+          setCenter({ lat: nextLat, lng: nextLng });
+        }
+      }
+      const nextZoom = map.getZoom?.();
+      if (typeof nextZoom === 'number' && Number.isFinite(nextZoom)) {
+        setZoom(nextZoom);
+      }
+    });
+
+    map.addListener?.('click', (event) => {
+      if (
+        latestPropsRef.current.pickerMode &&
+        latestPropsRef.current.onPickCoordinates &&
+        event?.latLng
+      ) {
+        const coords = {
+          lat: Number(event.latLng.lat().toFixed(6)),
+          lng: Number(event.latLng.lng().toFixed(6)),
+        };
+        latestPropsRef.current.onPickCoordinates(coords);
+      }
+    });
+
+    return () => {
+      workshopMarkersRef.current.forEach((m) => m.setMap?.(null));
+      workshopMarkersRef.current = [];
+      if (userMarkerRef.current) {
+        userMarkerRef.current.setMap?.(null);
+        userMarkerRef.current = null;
+      }
+      if (radiusCircleRef.current) {
+        radiusCircleRef.current.setMap?.(null);
+        radiusCircleRef.current = null;
+      }
+      if (pickerMarkerRef.current) {
+        pickerMarkerRef.current.setMap?.(null);
+        pickerMarkerRef.current = null;
+      }
+      googleMaps.event?.clearInstanceListeners?.(map);
+      googleMapRef.current = null;
+    };
+  }, [mapProvider]);
+
+  // Sync mapTypeId changes
+  useEffect(() => {
+    if (mapProvider === 'google' && googleMapRef.current) {
+      googleMapRef.current.setMapTypeId?.(mapTypeId);
+    }
+  }, [mapProvider, mapTypeId]);
+
+  // Sync external pickerCoords changes
+  useEffect(() => {
+    if (!pickerMode) return;
+    const lat = Number(pickerCoords?.lat);
+    const lng = Number(pickerCoords?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (
+      Math.abs(lat - latestCenterRef.current.lat) > 0.00001 ||
+      Math.abs(lng - latestCenterRef.current.lng) > 0.00001
+    ) {
+      panToCoords({ lat, lng });
+    }
+  }, [pickerMode, pickerCoords?.lat, pickerCoords?.lng, panToCoords]);
+
+  // Sync selectedWorkshopId changes
   useEffect(() => {
     if (!pickerMode && selectedWorkshopId) {
       const target = workshops.find(
@@ -114,10 +408,120 @@ export default function LocalityMap({
         Number.isFinite(target.latitude) &&
         Number.isFinite(target.longitude)
       ) {
-        setCenter({ lat: target.latitude, lng: target.longitude });
+        panToCoords({ lat: target.latitude, lng: target.longitude });
       }
     }
-  }, [selectedWorkshopId, pickerMode, workshops]);
+  }, [selectedWorkshopId, pickerMode, workshops, panToCoords]);
+
+  // Sync workshop markers on Google Map
+  useEffect(() => {
+    if (mapProvider !== 'google' || !googleMapRef.current) return;
+    const googleMaps = window.google?.maps;
+    if (!googleMaps?.Marker) return;
+
+    workshopMarkersRef.current.forEach((m) => m.setMap?.(null));
+    workshopMarkersRef.current = [];
+
+    workshops.forEach((workshop) => {
+      if (!Number.isFinite(workshop.latitude) || !Number.isFinite(workshop.longitude)) {
+        return;
+      }
+      const isSelected = String(workshop._id) === String(selectedWorkshopId);
+      const marker = new googleMaps.Marker({
+        map: googleMapRef.current,
+        position: { lat: workshop.latitude, lng: workshop.longitude },
+        title: workshop.workshopName,
+        icon: buildWorkshopMarkerIcon(googleMaps, workshop, isSelected),
+        zIndex: isSelected ? 1000 : 100,
+      });
+      marker.addListener?.('click', () => {
+        latestPropsRef.current.onSelectWorkshop?.(workshop._id);
+      });
+      workshopMarkersRef.current.push(marker);
+    });
+  }, [mapProvider, workshops, selectedWorkshopId]);
+
+  // Sync user location marker and radius circle on Google Map
+  useEffect(() => {
+    if (mapProvider !== 'google' || !googleMapRef.current) return;
+    const googleMaps = window.google?.maps;
+    if (!googleMaps) return;
+
+    if (userMarkerRef.current) {
+      userMarkerRef.current.setMap?.(null);
+      userMarkerRef.current = null;
+    }
+    if (radiusCircleRef.current) {
+      radiusCircleRef.current.setMap?.(null);
+      radiusCircleRef.current = null;
+    }
+
+    const lat = Number(userLocation?.lat);
+    const lng = Number(userLocation?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    if (googleMaps.Marker) {
+      userMarkerRef.current = new googleMaps.Marker({
+        map: googleMapRef.current,
+        position: { lat, lng },
+        title: 'Your Location',
+        icon: buildUserLocationIcon(googleMaps),
+        clickable: false,
+        zIndex: 500,
+      });
+    }
+
+    if (!pickerMode && radiusKm > 0 && googleMaps.Circle) {
+      radiusCircleRef.current = new googleMaps.Circle({
+        map: googleMapRef.current,
+        center: { lat, lng },
+        radius: radiusKm * 1000,
+        strokeColor: '#3B82F6',
+        strokeOpacity: 0.7,
+        strokeWeight: 2,
+        fillColor: '#3B82F6',
+        fillOpacity: 0.08,
+        clickable: false,
+      });
+    }
+  }, [mapProvider, userLocation?.lat, userLocation?.lng, radiusKm, pickerMode]);
+
+  // Sync draggable picker marker on Google Map
+  useEffect(() => {
+    if (mapProvider !== 'google' || !googleMapRef.current) return;
+    const googleMaps = window.google?.maps;
+    if (!googleMaps?.Marker) return;
+
+    if (pickerMarkerRef.current) {
+      pickerMarkerRef.current.setMap?.(null);
+      pickerMarkerRef.current = null;
+    }
+
+    if (!pickerMode) return;
+    const lat = Number(pickerCoords?.lat);
+    const lng = Number(pickerCoords?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    const marker = new googleMaps.Marker({
+      map: googleMapRef.current,
+      position: { lat, lng },
+      draggable: true,
+      icon: buildPickerPinIcon(googleMaps, lat, lng),
+      title: 'Selected Hub Coordinates',
+      zIndex: 1100,
+    });
+
+    marker.addListener?.('dragend', (event) => {
+      if (event?.latLng && latestPropsRef.current.onPickCoordinates) {
+        latestPropsRef.current.onPickCoordinates({
+          lat: Number(event.latLng.lat().toFixed(6)),
+          lng: Number(event.latLng.lng().toFixed(6)),
+        });
+      }
+    });
+
+    pickerMarkerRef.current = marker;
+  }, [mapProvider, pickerMode, pickerCoords?.lat, pickerCoords?.lng]);
 
   const latLngToContainerXY = useCallback(
     (lat, lng) => {
@@ -199,16 +603,14 @@ export default function LocalityMap({
             lat: Number(pos.coords.latitude.toFixed(5)),
             lng: Number(pos.coords.longitude.toFixed(5)),
           };
-          setCenter(coords);
-          setZoom(13);
+          panToCoords(coords, 13);
           if (onUpdateUserLocation) onUpdateUserLocation(coords);
           if (pickerMode && onPickCoordinates) onPickCoordinates(coords);
           setLocating(false);
         },
         () => {
           const fallback = { lat: 40.742, lng: -73.988 };
-          setCenter(fallback);
-          setZoom(12);
+          panToCoords(fallback, 12);
           if (onUpdateUserLocation) onUpdateUserLocation(fallback);
           setLocating(false);
         },
@@ -216,9 +618,19 @@ export default function LocalityMap({
       );
     } else {
       const fallback = { lat: 40.742, lng: -73.988 };
-      setCenter(fallback);
+      panToCoords(fallback, 12);
       if (onUpdateUserLocation) onUpdateUserLocation(fallback);
       setLocating(false);
+    }
+  };
+
+  const handleZoomChange = (delta) => {
+    const minZoom = mapProvider === 'google' ? 4 : 9;
+    const maxZoom = mapProvider === 'google' ? 18 : 16;
+    const nextZoom = Math.min(maxZoom, Math.max(minZoom, zoom + delta));
+    setZoom(nextZoom);
+    if (mapProvider === 'google' && googleMapRef.current) {
+      googleMapRef.current.setZoom?.(nextZoom);
     }
   };
 
@@ -247,7 +659,7 @@ export default function LocalityMap({
   const gridOffsetX = -(centerWorldX % 64);
   const gridOffsetY = -(centerWorldY % 64);
 
-  // Stylized Hudson & East River polygons in geographic coordinates
+  // Stylized Hudson & East River polygons in geographic coordinates (fallback map)
   const hudsonRiverPts = [
     [40.79, -74.005],
     [40.75, -74.012],
@@ -280,6 +692,27 @@ export default function LocalityMap({
     })
     .join(' ');
 
+  const statusBadge =
+    mapProvider === 'google'
+      ? {
+          label: 'Google Maps Live',
+          className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        }
+      : mapProvider === 'loading'
+      ? {
+          label: 'Loading Map...',
+          className: 'bg-blue-50 text-blue-700 border-blue-200',
+        }
+      : mapErrorReason
+      ? {
+          label: 'Fallback Map',
+          className: 'bg-amber-50 text-amber-700 border-amber-200',
+        }
+      : {
+          label: 'Vector Map',
+          className: 'bg-slate-100 text-slate-600 border-slate-200',
+        };
+
   return (
     <div className="relative z-0 isolate rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-card">
       {/* Top Map Control Bar */}
@@ -289,11 +722,18 @@ export default function LocalityMap({
             <MapPin className="w-4 h-4" />
           </div>
           <div>
-            <span className="text-xs font-bold text-slate-900 block leading-tight">
-              {pickerMode
-                ? 'Click Map to Set Hub Coordinates'
-                : 'Interactive Mobility & Repair Hub Map'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-900 leading-tight">
+                {pickerMode
+                  ? 'Click Map to Set Hub Coordinates'
+                  : 'Interactive Mobility & Repair Hub Map'}
+              </span>
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${statusBadge.className}`}
+              >
+                {statusBadge.label}
+              </span>
+            </div>
             <span className="text-[11px] font-mono text-slate-400">
               {center.lat.toFixed(4)}°, {center.lng.toFixed(4)}° • Zoom {zoom}x
             </span>
@@ -321,6 +761,20 @@ export default function LocalityMap({
             </div>
           )}
 
+          {mapProvider === 'google' && (
+            <button
+              type="button"
+              onClick={() =>
+                setMapTypeId((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'))
+              }
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors"
+              title="Toggle Map / Satellite View"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>{mapTypeId === 'roadmap' ? 'Satellite' : 'Map'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleLocateMe}
@@ -333,213 +787,248 @@ export default function LocalityMap({
         </div>
       </div>
 
-      {/* Interactive Cartographic Canvas (Mouse + Touch Panning) */}
+      {/* Interactive Map Viewport */}
       <div
         ref={containerRef}
-        onMouseDown={(e) => {
-          if (e.button === 0) startDrag(e.clientX, e.clientY);
-        }}
-        onMouseMove={(e) => moveDrag(e.clientX, e.clientY)}
-        onMouseUp={(e) => endDrag(e.clientX, e.clientY)}
-        onMouseLeave={() => setIsDragging(false)}
-        onTouchStart={(e) => {
-          if (e.touches[0]) startDrag(e.touches[0].clientX, e.touches[0].clientY);
-        }}
-        onTouchMove={(e) => {
-          if (e.touches[0]) moveDrag(e.touches[0].clientX, e.touches[0].clientY);
-        }}
-        onTouchEnd={(e) => {
-          const t = e.changedTouches?.[0];
-          endDrag(t?.clientX, t?.clientY);
-        }}
-        className={`relative w-full touch-none ${
-          pickerMode
-            ? 'h-[360px] cursor-crosshair'
-            : 'h-[440px] sm:h-[500px] cursor-grab active:cursor-grabbing'
+        className={`relative w-full ${
+          pickerMode ? 'h-[360px]' : 'h-[440px] sm:h-[500px]'
         } select-none overflow-hidden bg-slate-100/80`}
       >
-        <svg
-          className="absolute inset-0 w-full h-full pointer-events-none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <defs>
-            <pattern
-              id="hub-street-grid"
-              width="64"
-              height="64"
-              patternUnits="userSpaceOnUse"
-              patternTransform={`translate(${gridOffsetX}, ${gridOffsetY})`}
-            >
-              <path
-                d="M 64 0 L 0 0 0 64"
-                fill="none"
-                stroke="#E2E8F0"
-                strokeWidth="1"
-              />
-              <path
-                d="M 32 0 L 32 64 M 0 32 L 64 32"
-                fill="none"
-                stroke="#F1F5F9"
-                strokeWidth="1"
-              />
-            </pattern>
-          </defs>
-
-          <rect width="100%" height="100%" fill="url(#hub-street-grid)" />
-          <polygon points={hudsonRiverPts} fill="#DBEAFE" opacity="0.7" />
-          <polygon points={eastRiverPts} fill="#DBEAFE" opacity="0.7" />
-
-          {workshops.length > 1 && (
-            <polyline
-              fill="none"
-              stroke="#93C5FD"
-              strokeWidth="2"
-              strokeDasharray="6 6"
-              points={workshops
-                .map((w) => {
-                  const pt = latLngToContainerXY(w.latitude, w.longitude);
-                  return `${pt.x},${pt.y}`;
-                })
-                .join(' ')}
-            />
-          )}
-        </svg>
-
-        {/* District Labels */}
-        {VECTOR_DISTRICTS.map((dist) => {
-          const pt = latLngToContainerXY(dist.lat, dist.lng);
-          if (
-            pt.x < -50 ||
-            pt.x > viewportSize.width + 50 ||
-            pt.y < -20 ||
-            pt.y > viewportSize.height + 20
-          ) {
-            return null;
-          }
-          return (
+        {mapProvider !== 'fallback' ? (
+          <>
+            {/* Empty container owned exclusively by Google Maps */}
             <div
-              key={dist.name}
-              style={{ left: `${pt.x}px`, top: `${pt.y}px` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none text-[10px] font-bold tracking-widest text-slate-400/90 uppercase whitespace-nowrap"
-            >
-              {dist.name}
-            </div>
-          );
-        })}
-
-        {/* Spatial Radius Circle */}
-        {!pickerMode && userPoint && radiusPx && radiusPx > 10 && (
+              ref={googleMapContainerRef}
+              data-testid="google-map-canvas"
+              className="absolute inset-0 w-full h-full"
+            />
+            {mapProvider === 'loading' && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100/85 backdrop-blur-[1px]">
+                <div className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 shadow-sm text-xs font-semibold text-slate-600 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-blue-600 animate-pulse" />
+                  <span>Loading Google Maps...</span>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          /* Fallback Interactive Cartographic Canvas (Mouse + Touch Panning) */
           <div
-            style={{
-              left: `${userPoint.x - radiusPx}px`,
-              top: `${userPoint.y - radiusPx}px`,
-              width: `${radiusPx * 2}px`,
-              height: `${radiusPx * 2}px`,
+            data-testid="fallback-vector-canvas"
+            onMouseDown={(e) => {
+              if (e.button === 0) startDrag(e.clientX, e.clientY);
             }}
-            className="absolute rounded-full border-2 border-dashed border-blue-400/70 bg-blue-500/5 pointer-events-none"
-          />
-        )}
-
-        {/* User Geolocation Dot */}
-        {userPoint && (
-          <div
-            style={{ left: `${userPoint.x}px`, top: `${userPoint.y}px` }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
+            onMouseMove={(e) => moveDrag(e.clientX, e.clientY)}
+            onMouseUp={(e) => endDrag(e.clientX, e.clientY)}
+            onMouseLeave={() => setIsDragging(false)}
+            onTouchStart={(e) => {
+              if (e.touches[0]) startDrag(e.touches[0].clientX, e.touches[0].clientY);
+            }}
+            onTouchMove={(e) => {
+              if (e.touches[0]) moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+            }}
+            onTouchEnd={(e) => {
+              const t = e.changedTouches?.[0];
+              endDrag(t?.clientX, t?.clientY);
+            }}
+            className={`absolute inset-0 w-full h-full touch-none ${
+              pickerMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+            }`}
           >
-            <div className="relative flex items-center justify-center">
-              <div className="w-7 h-7 rounded-full bg-blue-500/20 animate-ping absolute" />
-              <div className="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
-              <span className="absolute top-5 whitespace-nowrap px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-semibold shadow">
-                You
-              </span>
-            </div>
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <pattern
+                  id="hub-street-grid"
+                  width="64"
+                  height="64"
+                  patternUnits="userSpaceOnUse"
+                  patternTransform={`translate(${gridOffsetX}, ${gridOffsetY})`}
+                >
+                  <path
+                    d="M 64 0 L 0 0 0 64"
+                    fill="none"
+                    stroke="#E2E8F0"
+                    strokeWidth="1"
+                  />
+                  <path
+                    d="M 32 0 L 32 64 M 0 32 L 64 32"
+                    fill="none"
+                    stroke="#F1F5F9"
+                    strokeWidth="1"
+                  />
+                </pattern>
+              </defs>
+
+              <rect width="100%" height="100%" fill="url(#hub-street-grid)" />
+              <polygon points={hudsonRiverPts} fill="#DBEAFE" opacity="0.7" />
+              <polygon points={eastRiverPts} fill="#DBEAFE" opacity="0.7" />
+
+              {workshops.length > 1 && (
+                <polyline
+                  fill="none"
+                  stroke="#93C5FD"
+                  strokeWidth="2"
+                  strokeDasharray="6 6"
+                  points={workshops
+                    .map((w) => {
+                      const pt = latLngToContainerXY(w.latitude, w.longitude);
+                      return `${pt.x},${pt.y}`;
+                    })
+                    .join(' ')}
+                />
+              )}
+            </svg>
+
+            {/* District Labels */}
+            {VECTOR_DISTRICTS.map((dist) => {
+              const pt = latLngToContainerXY(dist.lat, dist.lng);
+              if (
+                pt.x < -50 ||
+                pt.x > viewportSize.width + 50 ||
+                pt.y < -20 ||
+                pt.y > viewportSize.height + 20
+              ) {
+                return null;
+              }
+              return (
+                <div
+                  key={dist.name}
+                  style={{ left: `${pt.x}px`, top: `${pt.y}px` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none text-[10px] font-bold tracking-widest text-slate-400/90 uppercase whitespace-nowrap"
+                >
+                  {dist.name}
+                </div>
+              );
+            })}
+
+            {/* Spatial Radius Circle */}
+            {!pickerMode && userPoint && radiusPx && radiusPx > 10 && (
+              <div
+                style={{
+                  left: `${userPoint.x - radiusPx}px`,
+                  top: `${userPoint.y - radiusPx}px`,
+                  width: `${radiusPx * 2}px`,
+                  height: `${radiusPx * 2}px`,
+                }}
+                className="absolute rounded-full border-2 border-dashed border-blue-400/70 bg-blue-500/5 pointer-events-none"
+              />
+            )}
+
+            {/* User Geolocation Dot */}
+            {userPoint && (
+              <div
+                style={{ left: `${userPoint.x}px`, top: `${userPoint.y}px` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
+              >
+                <div className="relative flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-full bg-blue-500/20 animate-ping absolute" />
+                  <div className="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
+                  <span className="absolute top-5 whitespace-nowrap px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-semibold shadow">
+                    You
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Hub Pins */}
+            {workshops.map((workshop) => {
+              const pos = latLngToContainerXY(workshop.latitude, workshop.longitude);
+              if (
+                pos.x < -90 ||
+                pos.x > viewportSize.width + 90 ||
+                pos.y < -90 ||
+                pos.y > viewportSize.height + 90
+              ) {
+                return null;
+              }
+              const isSelected = String(workshop._id) === String(selectedWorkshopId);
+
+              return (
+                <div
+                  key={workshop._id}
+                  style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+                  className={`absolute -translate-x-1/2 -translate-y-full z-20 transition-transform ${
+                    isSelected ? 'scale-105 z-30' : 'hover:scale-105'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onSelectWorkshop) onSelectWorkshop(workshop._id);
+                    }}
+                    className="flex flex-col items-center focus:outline-none"
+                  >
+                    <div
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-floating transition-colors ${
+                        isSelected
+                          ? 'bg-blue-600 text-white border-blue-700'
+                          : 'bg-white text-slate-900 border-slate-300 hover:border-blue-500'
+                      }`}
+                    >
+                      <Wrench
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isSelected ? 'text-blue-100' : 'text-blue-600'
+                        }`}
+                      />
+                      <span className="text-xs font-semibold whitespace-nowrap max-w-[125px] truncate">
+                        {workshop.workshopName.split(' ')[0]}{' '}
+                        {workshop.workshopName.split(' ')[1] || ''}
+                      </span>
+                      {workshop.startingDailyRate && (
+                        <span
+                          className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md ${
+                            isSelected
+                              ? 'bg-blue-700 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          ${workshop.startingDailyRate}/d
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`w-2.5 h-2.5 rotate-45 -mt-1 border-r border-b ${
+                        isSelected
+                          ? 'bg-blue-600 border-blue-700'
+                          : 'bg-white border-slate-300'
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
+
+            {/* Picker Pin */}
+            {pickerMode && pickerPoint && (
+              <div
+                style={{ left: `${pickerPoint.x}px`, top: `${pickerPoint.y}px` }}
+                className="absolute -translate-x-1/2 -translate-y-full z-30 pointer-events-none"
+              >
+                <div className="flex flex-col items-center">
+                  <div className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-mono text-xs font-semibold shadow-floating flex items-center gap-1.5">
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>
+                      {Number(pickerCoords.lat).toFixed(4)},{' '}
+                      {Number(pickerCoords.lng).toFixed(4)}
+                    </span>
+                  </div>
+                  <div className="w-2.5 h-2.5 rotate-45 -mt-1 bg-blue-600" />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Hub Pins */}
-        {workshops.map((workshop) => {
-          const pos = latLngToContainerXY(workshop.latitude, workshop.longitude);
-          if (
-            pos.x < -90 ||
-            pos.x > viewportSize.width + 90 ||
-            pos.y < -90 ||
-            pos.y > viewportSize.height + 90
-          ) {
-            return null;
-          }
-          const isSelected = String(workshop._id) === String(selectedWorkshopId);
-
-          return (
-            <div
-              key={workshop._id}
-              style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-              className={`absolute -translate-x-1/2 -translate-y-full z-20 transition-transform ${
-                isSelected ? 'scale-105 z-30' : 'hover:scale-105'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (onSelectWorkshop) onSelectWorkshop(workshop._id);
-                }}
-                className="flex flex-col items-center focus:outline-none"
-              >
-                <div
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-floating transition-colors ${
-                    isSelected
-                      ? 'bg-blue-600 text-white border-blue-700'
-                      : 'bg-white text-slate-900 border-slate-300 hover:border-blue-500'
-                  }`}
-                >
-                  <Wrench
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      isSelected ? 'text-blue-100' : 'text-blue-600'
-                    }`}
-                  />
-                  <span className="text-xs font-semibold whitespace-nowrap max-w-[125px] truncate">
-                    {workshop.workshopName.split(' ')[0]}{' '}
-                    {workshop.workshopName.split(' ')[1] || ''}
-                  </span>
-                  {workshop.startingDailyRate && (
-                    <span
-                      className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md ${
-                        isSelected
-                          ? 'bg-blue-700 text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      ${workshop.startingDailyRate}/d
-                    </span>
-                  )}
-                </div>
-                <div
-                  className={`w-2.5 h-2.5 rotate-45 -mt-1 border-r border-b ${
-                    isSelected
-                      ? 'bg-blue-600 border-blue-700'
-                      : 'bg-white border-slate-300'
-                  }`}
-                />
-              </button>
-            </div>
-          );
-        })}
-
-        {/* Picker Pin */}
-        {pickerMode && pickerPoint && (
-          <div
-            style={{ left: `${pickerPoint.x}px`, top: `${pickerPoint.y}px` }}
-            className="absolute -translate-x-1/2 -translate-y-full z-30 pointer-events-none"
-          >
-            <div className="flex flex-col items-center">
-              <div className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-mono text-xs font-semibold shadow-floating flex items-center gap-1.5">
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>
-                  {Number(pickerCoords.lat).toFixed(4)},{' '}
-                  {Number(pickerCoords.lng).toFixed(4)}
-                </span>
-              </div>
-              <div className="w-2.5 h-2.5 rotate-45 -mt-1 bg-blue-600" />
+        {/* Fallback Reason Notice */}
+        {mapProvider === 'fallback' && mapErrorReason && (
+          <div className="absolute top-3 left-3 right-14 sm:right-auto sm:max-w-md z-20 pointer-events-none">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50/95 border border-amber-200 text-amber-800 text-[11px] font-medium shadow-sm">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+              <span>{mapErrorReason}</span>
             </div>
           </div>
         )}
@@ -550,7 +1039,7 @@ export default function LocalityMap({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setZoom((z) => Math.min(16, z + 1));
+              handleZoomChange(1);
             }}
             className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 flex items-center justify-center shadow-sm"
             title="Zoom In"
@@ -561,7 +1050,7 @@ export default function LocalityMap({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setZoom((z) => Math.max(9, z - 1));
+              handleZoomChange(-1);
             }}
             className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 flex items-center justify-center shadow-sm"
             title="Zoom Out"
@@ -655,7 +1144,7 @@ export default function LocalityMap({
                   key={w._id}
                   type="button"
                   onClick={() => {
-                    setCenter({ lat: w.latitude, lng: w.longitude });
+                    panToCoords({ lat: w.latitude, lng: w.longitude });
                     if (onSelectWorkshop) onSelectWorkshop(w._id);
                   }}
                   className={`px-3 py-1 rounded-lg text-xs whitespace-nowrap border font-medium transition-colors ${
@@ -678,7 +1167,7 @@ export default function LocalityMap({
                 key={preset.label}
                 type="button"
                 onClick={() => {
-                  setCenter({ lat: preset.lat, lng: preset.lng });
+                  panToCoords({ lat: preset.lat, lng: preset.lng });
                   if (onPickCoordinates) {
                     onPickCoordinates({ lat: preset.lat, lng: preset.lng });
                   }
