@@ -17,11 +17,26 @@ const analyticsRoutes = require('./routes/analyticsRoutes');
 
 const app = express();
 
+/**
+ * Parses comma-separated FRONTEND_URL values, stripping trailing slashes
+ * so CORS matches browser Origin headers reliably.
+ */
+const getAllowedOrigins = () => {
+  const configured = String(process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (configured.length === 0) {
+    return true;
+  }
+
+  return [...new Set([...configured, 'http://localhost:3000', 'http://127.0.0.1:3000'])];
+};
+
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL
-      ? [process.env.FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000']
-      : true,
+    origin: getAllowedOrigins(),
     credentials: true,
   })
 );

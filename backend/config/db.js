@@ -1622,6 +1622,7 @@ const connectDB = async () => {
       await seedOrUpgradeMongo();
     } catch (error) {
       isMongoConnected = false;
+      connectionPromise = null;
       console.log(
         `[AutoMechanix DB] MongoDB not reachable at ${mongoUri} (${error.message}). Running with JSON-persisted In-Memory MVC Store.`
       );

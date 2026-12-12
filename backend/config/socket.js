@@ -10,15 +10,26 @@ let io = null;
 const MAX_MESSAGES_PER_BOOKING = 50;
 const bookingMessages = new Map();
 
+const getAllowedOrigins = () => {
+  const configured = String(process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (configured.length === 0) {
+    return true;
+  }
+
+  return [...new Set([...configured, 'http://localhost:3000', 'http://127.0.0.1:3000'])];
+};
+
 /**
  * Initializes Socket.IO on an existing Node HTTP server.
  * @param {import('http').Server} httpServer
  * @returns {import('socket.io').Server}
  */
 const initSocket = (httpServer) => {
-  const allowedOrigin = process.env.FRONTEND_URL
-    ? [process.env.FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000']
-    : true;
+  const allowedOrigin = getAllowedOrigins();
 
   io = new Server(httpServer, {
     cors: {

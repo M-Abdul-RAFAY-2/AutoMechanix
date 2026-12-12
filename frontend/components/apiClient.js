@@ -1,12 +1,37 @@
 // Unified API helper for AutoMechanix Frontend
-const getApiBaseUrl = () => {
-  if (typeof window !== 'undefined') {
-    return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+const NON_LOCALHOST_HTTP_RE = /^http:\/\/(?!localhost(?::|\/|$)|127\.0\.0\.1(?::|\/|$))/i;
+
+/**
+ * Normalizes a backend API base URL by trimming whitespace, stripping trailing slashes,
+ * and upgrading non-localhost `http://` URLs to `https://` when served over HTTPS.
+ */
+export const normalizeApiBaseUrl = (
+  rawUrl,
+  pageProtocol = typeof window !== 'undefined' ? window.location.protocol : ''
+) => {
+  const cleaned = String(rawUrl || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!cleaned) return '';
+  if (pageProtocol === 'https:' && NON_LOCALHOST_HTTP_RE.test(cleaned)) {
+    return cleaned.replace(/^http:\/\//i, 'https://');
   }
-  return (
-    process.env.BACKEND_INTERNAL_URL
-      ? `${process.env.BACKEND_INTERNAL_URL}/api`
-      : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api'
+  return cleaned;
+};
+
+export const getApiBaseUrl = () => {
+  if (typeof window !== 'undefined') {
+    return normalizeApiBaseUrl(
+      process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api'
+    );
+  }
+  const internalUrl = normalizeApiBaseUrl(process.env.BACKEND_INTERNAL_URL, '');
+  if (internalUrl) {
+    return `${internalUrl}/api`;
+  }
+  return normalizeApiBaseUrl(
+    process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api',
+    ''
   );
 };
 

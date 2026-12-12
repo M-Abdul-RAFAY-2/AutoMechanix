@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import { normalizeApiBaseUrl } from './apiClient';
 
 /**
  * Socket.IO Singleton Client for AutoMechanix Frontend
@@ -9,10 +10,10 @@ let socketInstance = null;
 
 export const getSocketUrl = () => {
   if (process.env.NEXT_PUBLIC_SOCKET_URL) {
-    return process.env.NEXT_PUBLIC_SOCKET_URL;
+    return normalizeApiBaseUrl(process.env.NEXT_PUBLIC_SOCKET_URL);
   }
   if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, '');
+    return normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL).replace(/\/api$/, '');
   }
   return 'http://localhost:5000';
 };
