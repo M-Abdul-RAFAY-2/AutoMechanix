@@ -2244,10 +2244,6 @@ export default function CustomerPortal({
             <div className="absolute inset-0 bg-gradient-to-r from-obsidian-950 via-obsidian-950/85 to-obsidian-950/30" />
             <div className="relative z-10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-brand-500/20 border border-brand-400/30 text-blue-200 text-[11px] font-semibold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{dlNumber ? 'Driver License Verified' : 'Complete License Verification'}</span>
-                </div>
                 <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight">
                   {currentUser?.name}&apos;s Personal Garage &amp; Driver Profile
                 </h1>
