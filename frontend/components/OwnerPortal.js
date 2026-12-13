@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Calendar,
   Wrench,
@@ -31,12 +31,18 @@ import {
   Check,
   MessageSquare,
   Wifi,
+  Crosshair,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
 import LocalityMap from './LocalityMap';
 import BrandLogo from './BrandLogo';
 import { getSocket } from './socketClient';
 import BookingChatDrawer from './BookingChatDrawer';
+import {
+  isValidCoordinates,
+  parseCoordinatePairString,
+  searchAddresses,
+} from './locationUtils';
 
 const getDateOffsetStr = (offsetDays = 0) => {
   const d = new Date();
@@ -259,8 +265,20 @@ export default function OwnerPortal({
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [realtimeBanner, setRealtimeBanner] = useState('');
+  const [bannerChatBookingId, setBannerChatBookingId] = useState('');
   const [chatBooking, setChatBooking] = useState(null);
+  const [unreadByBooking, setUnreadByBooking] = useState({});
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [geocodingHub, setGeocodingHub] = useState(false);
+
+  const isProfileDirtyRef = useRef(false);
+  const lastHydratedWorkshopIdRef = useRef('');
+  const lastValidCoordsRef = useRef({ lat: 40.7589, lng: -73.9934 });
+  const chatBookingIdRef = useRef('');
+  chatBookingIdRef.current = chatBooking?._id ? String(chatBooking._id) : '';
+  const bookingsRef = useRef(bookingsData.bookings || []);
+  bookingsRef.current = bookingsData.bookings || [];
+  const bannerTimerRef = useRef(null);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -268,10 +286,30 @@ export default function OwnerPortal({
     setTimeout(() => setToastMsg(''), 4000);
   };
 
-  const showRealtimeBanner = (msg) => {
+  const showRealtimeBanner = (msg, chatBId = '') => {
     if (!msg) return;
     setRealtimeBanner(msg);
-    setTimeout(() => setRealtimeBanner(''), 5000);
+    setBannerChatBookingId(chatBId);
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => {
+      setRealtimeBanner('');
+      setBannerChatBookingId('');
+    }, 6000);
+  };
+
+  const openChatForBooking = (bookingObj) => {
+    if (!bookingObj?._id) return;
+    const bKey = String(bookingObj._id);
+    setUnreadByBooking((prev) => {
+      if (!prev[bKey]) return prev;
+      const next = { ...prev };
+      delete next[bKey];
+      return next;
+    });
+    if (bannerChatBookingId === bKey) {
+      setBannerChatBookingId('');
+    }
+    setChatBooking(bookingObj);
   };
 
   // Fetch all owner operational data
@@ -315,13 +353,26 @@ export default function OwnerPortal({
 
   useEffect(() => {
     if (!activeWorkshop) return;
+    const incomingId = String(activeWorkshop._id || '');
+    if (incomingId === lastHydratedWorkshopIdRef.current && isProfileDirtyRef.current) {
+      return;
+    }
+    lastHydratedWorkshopIdRef.current = incomingId;
+    isProfileDirtyRef.current = false;
+
+    const lat = activeWorkshop.latitude ?? 40.7589;
+    const lng = activeWorkshop.longitude ?? -73.9934;
+    if (isValidCoordinates(lat, lng)) {
+      lastValidCoordsRef.current = { lat: Number(lat), lng: Number(lng) };
+    }
+
     setProfileForm({
       workshopName: activeWorkshop.workshopName || '',
       ownerName: activeWorkshop.ownerName || '',
       phone: activeWorkshop.phone || '',
       specialty: activeWorkshop.specialty || 'General Repair & Executive Rentals',
       address: activeWorkshop.address || '',
-      city: activeWorkshop.city || 'New York, NY',
+      city: activeWorkshop.city || '',
       openHours: activeWorkshop.openHours || '08:00 AM - 06:00 PM',
       bayCount: activeWorkshop.bayCount || 4,
       description: activeWorkshop.description || '',
@@ -329,8 +380,8 @@ export default function OwnerPortal({
       offersRentals: activeWorkshop.offersRentals !== false,
       offersRepairs: activeWorkshop.offersRepairs !== false,
       amenitiesText: (activeWorkshop.amenities || []).join(', '),
-      latitude: activeWorkshop.latitude ?? 40.7589,
-      longitude: activeWorkshop.longitude ?? -73.9934,
+      latitude: lat,
+      longitude: lng,
     });
   }, [activeWorkshop]);
 
@@ -415,10 +466,19 @@ export default function OwnerPortal({
     };
 
     const handleIncomingChat = (msg) => {
-      if (!msg || String(msg.workshopId) !== String(workshopId)) return;
+      if (!msg) return;
+      if (msg.workshopId && String(msg.workshopId) !== String(workshopId)) return;
       if (msg.senderRole === 'customer') {
+        const bKey = String(msg.bookingId || '');
+        if (bKey && chatBookingIdRef.current !== bKey) {
+          setUnreadByBooking((prev) => ({
+            ...prev,
+            [bKey]: (prev[bKey] || 0) + 1,
+          }));
+        }
         showRealtimeBanner(
-          `New message from ${msg.senderName} (${msg.bookingCode || 'Work Order'}): "${msg.text}"`
+          `New message from ${msg.senderName} (${msg.bookingCode || 'Work Order'}): "${msg.text}"`,
+          bKey
         );
       }
     };
@@ -438,7 +498,7 @@ export default function OwnerPortal({
       socket.off('vehicle:updated', handleVehicleUpdated);
       socket.off('booking:message', handleIncomingChat);
     };
-  }, [workshopId, refreshEverything]);
+  }, [workshopId, refreshEverything, isSocketConnected]);
 
   // --- WORK ORDER HANDLERS ---
   const handleUpdateBooking = async (bookingId, updates) => {
@@ -785,8 +845,66 @@ export default function OwnerPortal({
   };
 
   // --- PROFILE HANDLER ---
+  const updateProfileField = (patchOrUpdater) => {
+    isProfileDirtyRef.current = true;
+    setProfileForm((prev) =>
+      typeof patchOrUpdater === 'function'
+        ? patchOrUpdater(prev)
+        : { ...prev, ...patchOrUpdater }
+    );
+  };
+
+  const handleGeocodeProfileAddress = async () => {
+    const query = [profileForm.address, profileForm.city].filter(Boolean).join(', ').trim();
+    if (query.length < 2) {
+      setErrorMsg('Enter a street address or city first to locate on the map.');
+      return;
+    }
+    setGeocodingHub(true);
+    setErrorMsg('');
+    try {
+      const results = await searchAddresses(query);
+      if (results.length === 0) {
+        setErrorMsg('No matching coordinates found for that address. Try clicking on the map instead.');
+        return;
+      }
+      const match = results[0];
+      const lat = Number(Number(match.lat).toFixed(6));
+      const lng = Number(Number(match.lng).toFixed(6));
+      lastValidCoordsRef.current = { lat, lng };
+      updateProfileField({ latitude: lat, longitude: lng });
+      showToast(
+        `Map pin moved to ${match.formattedAddress || `${lat}, ${lng}`}. Click "Save Hub Profile & Map Location" to publish.`
+      );
+    } catch {
+      setErrorMsg('Unable to look up address coordinates right now.');
+    } finally {
+      setGeocodingHub(false);
+    }
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
+    setErrorMsg('');
+
+    let nextLat = profileForm.latitude;
+    let nextLng = profileForm.longitude;
+    const pair = parseCoordinatePairString(nextLat);
+    if (pair && String(nextLng ?? '').trim() === '') {
+      nextLat = pair.lat;
+      nextLng = pair.lng;
+    }
+
+    if (!isValidCoordinates(nextLat, nextLng)) {
+      setErrorMsg(
+        'Please enter valid Latitude (-90 to 90) and Longitude (-180 to 180) coordinates.'
+      );
+      return;
+    }
+
+    const numericLat = Number(nextLat);
+    const numericLng = Number(nextLng);
+
     try {
       const amenities = profileForm.amenitiesText
         .split(',')
@@ -799,10 +917,12 @@ export default function OwnerPortal({
           ...profileForm,
           amenities,
           bayCount: Number(profileForm.bayCount),
-          latitude: Number(profileForm.latitude),
-          longitude: Number(profileForm.longitude),
+          latitude: numericLat,
+          longitude: numericLng,
         }),
       });
+      isProfileDirtyRef.current = false;
+      lastValidCoordsRef.current = { lat: numericLat, lng: numericLng };
       showToast(res.message || 'Workshop & Fleet Hub profile saved.');
       if (res.user && onUserUpdated) onUserUpdated(res.user);
       refreshEverything();
@@ -908,9 +1028,36 @@ export default function OwnerPortal({
               <strong>Live Update:</strong> {realtimeBanner}
             </span>
           </div>
-          <button type="button" onClick={() => setRealtimeBanner('')}>
-            <X className="w-4 h-4 text-blue-500" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {bannerChatBookingId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = bookingsRef.current.find(
+                    (b) => String(b._id) === bannerChatBookingId
+                  );
+                  if (target) {
+                    setActiveTab('bookings');
+                    openChatForBooking(target);
+                  }
+                  setRealtimeBanner('');
+                  setBannerChatBookingId('');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold"
+              >
+                Open Chat
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setRealtimeBanner('');
+                setBannerChatBookingId('');
+              }}
+            >
+              <X className="w-4 h-4 text-blue-500" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1619,11 +1766,16 @@ export default function OwnerPortal({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setChatBooking(booking)}
-                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1"
+                          onClick={() => openChatForBooking(booking)}
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5"
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span>Live Chat</span>
+                          {unreadByBooking[String(booking._id)] > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                              {unreadByBooking[String(booking._id)]}
+                            </span>
+                          )}
                         </button>
                         <button
                           type="button"
@@ -2825,9 +2977,7 @@ export default function OwnerPortal({
                   type="text"
                   required
                   value={profileForm.workshopName}
-                  onChange={(e) =>
-                    setProfileForm({ ...profileForm, workshopName: e.target.value })
-                  }
+                  onChange={(e) => updateProfileField({ workshopName: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                 />
               </div>
@@ -2844,9 +2994,7 @@ export default function OwnerPortal({
                       <button
                         key={img.value}
                         type="button"
-                        onClick={() =>
-                          setProfileForm({ ...profileForm, image: img.value })
-                        }
+                        onClick={() => updateProfileField({ image: img.value })}
                         className={`rounded-lg overflow-hidden border-2 aspect-video relative ${
                           active ? 'border-blue-600 ring-2 ring-blue-600/20' : 'border-slate-200'
                         }`}
@@ -2870,9 +3018,7 @@ export default function OwnerPortal({
                   <input
                     type="text"
                     value={profileForm.specialty}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, specialty: e.target.value })
-                    }
+                    onChange={(e) => updateProfileField({ specialty: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                   />
                 </div>
@@ -2885,9 +3031,7 @@ export default function OwnerPortal({
                     min="1"
                     max="25"
                     value={profileForm.bayCount}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, bayCount: e.target.value })
-                    }
+                    onChange={(e) => updateProfileField({ bayCount: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
                   />
                 </div>
@@ -2902,9 +3046,7 @@ export default function OwnerPortal({
                     type="text"
                     required
                     value={profileForm.address}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, address: e.target.value })
-                    }
+                    onChange={(e) => updateProfileField({ address: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                   />
                 </div>
@@ -2916,12 +3058,24 @@ export default function OwnerPortal({
                     type="text"
                     required
                     value={profileForm.city}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, city: e.target.value })
-                    }
+                    onChange={(e) => updateProfileField({ city: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                   />
                 </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleGeocodeProfileAddress}
+                  disabled={geocodingHub}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-semibold transition-colors"
+                >
+                  <Crosshair className="w-3.5 h-3.5 text-blue-600" />
+                  <span>
+                    {geocodingHub ? 'Locating Address...' : 'Locate Address on Map'}
+                  </span>
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -2932,9 +3086,7 @@ export default function OwnerPortal({
                   <input
                     type="text"
                     value={profileForm.openHours}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, openHours: e.target.value })
-                    }
+                    onChange={(e) => updateProfileField({ openHours: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                   />
                 </div>
@@ -2945,9 +3097,7 @@ export default function OwnerPortal({
                   <input
                     type="text"
                     value={profileForm.phone}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, phone: e.target.value })
-                    }
+                    onChange={(e) => updateProfileField({ phone: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                   />
                 </div>
@@ -2958,9 +3108,7 @@ export default function OwnerPortal({
                   <input
                     type="checkbox"
                     checked={profileForm.offersRentals}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, offersRentals: e.target.checked })
-                    }
+                    onChange={(e) => updateProfileField({ offersRentals: e.target.checked })}
                     className="rounded text-blue-600"
                   />
                   <span>Offers Vehicle Rentals</span>
@@ -2969,9 +3117,7 @@ export default function OwnerPortal({
                   <input
                     type="checkbox"
                     checked={profileForm.offersRepairs}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, offersRepairs: e.target.checked })
-                    }
+                    onChange={(e) => updateProfileField({ offersRepairs: e.target.checked })}
                     className="rounded text-blue-600"
                   />
                   <span>Offers Repair Bays</span>
@@ -2985,9 +3131,7 @@ export default function OwnerPortal({
                 <input
                   type="text"
                   value={profileForm.amenitiesText}
-                  onChange={(e) =>
-                    setProfileForm({ ...profileForm, amenitiesText: e.target.value })
-                  }
+                  onChange={(e) => updateProfileField({ amenitiesText: e.target.value })}
                   placeholder="Courtesy Loaner Fleet, Digital DVI, 24/7 Key Drop"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                 />
@@ -2999,13 +3143,26 @@ export default function OwnerPortal({
                     Latitude
                   </label>
                   <input
-                    type="number"
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     required
                     value={profileForm.latitude}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, latitude: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const pair = parseCoordinatePairString(val);
+                      if (pair) {
+                        lastValidCoordsRef.current = pair;
+                        updateProfileField({ latitude: pair.lat, longitude: pair.lng });
+                      } else {
+                        if (isValidCoordinates(val, profileForm.longitude)) {
+                          lastValidCoordsRef.current = {
+                            lat: Number(val),
+                            lng: Number(profileForm.longitude),
+                          };
+                        }
+                        updateProfileField({ latitude: val });
+                      }
+                    }}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono"
                   />
                 </div>
@@ -3014,13 +3171,20 @@ export default function OwnerPortal({
                     Longitude
                   </label>
                   <input
-                    type="number"
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     required
                     value={profileForm.longitude}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, longitude: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (isValidCoordinates(profileForm.latitude, val)) {
+                        lastValidCoordsRef.current = {
+                          lat: Number(profileForm.latitude),
+                          lng: Number(val),
+                        };
+                      }
+                      updateProfileField({ longitude: val });
+                    }}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono"
                   />
                 </div>
@@ -3033,9 +3197,7 @@ export default function OwnerPortal({
                 <textarea
                   rows={3}
                   value={profileForm.description}
-                  onChange={(e) =>
-                    setProfileForm({ ...profileForm, description: e.target.value })
-                  }
+                  onChange={(e) => updateProfileField({ description: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                 />
               </div>
@@ -3055,21 +3217,38 @@ export default function OwnerPortal({
               workshops={workshops}
               selectedWorkshopId={workshopId}
               pickerMode={true}
-              pickerCoords={{
-                lat: Number(profileForm.latitude) || 40.7589,
-                lng: Number(profileForm.longitude) || -73.9934,
-              }}
+              pickerCoords={
+                isValidCoordinates(profileForm.latitude, profileForm.longitude)
+                  ? {
+                      lat: Number(profileForm.latitude),
+                      lng: Number(profileForm.longitude),
+                    }
+                  : lastValidCoordsRef.current
+              }
               onPickCoordinates={(coords) => {
-                setProfileForm((prev) => ({
+                if (isValidCoordinates(coords?.lat, coords?.lng)) {
+                  lastValidCoordsRef.current = {
+                    lat: Number(coords.lat),
+                    lng: Number(coords.lng),
+                  };
+                  updateProfileField({
+                    latitude: coords.lat,
+                    longitude: coords.lng,
+                  });
+                }
+              }}
+              onAddressResolved={(resolved) => {
+                if (!resolved) return;
+                updateProfileField((prev) => ({
                   ...prev,
-                  latitude: coords.lat,
-                  longitude: coords.lng,
+                  address: prev.address?.trim() ? prev.address : resolved.street || prev.address,
+                  city: prev.city?.trim() ? prev.city : resolved.cityLine || prev.city,
                 }));
               }}
             />
             <p className="text-xs text-slate-500">
-              Click anywhere on the map (or select a preset) to pin your exact workshop &amp; rental
-              pickup coordinates, then click &ldquo;Save Hub Profile&rdquo;.
+              Search an address, click anywhere on the map, or drag the pin to set your exact
+              workshop &amp; rental pickup coordinates, then click &ldquo;Save Hub Profile&rdquo;.
             </p>
           </div>
         </div>

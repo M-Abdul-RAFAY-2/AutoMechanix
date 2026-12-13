@@ -260,4 +260,56 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
       screen.getByText(/Google Maps authentication failed/i)
     ).toBeInTheDocument();
   });
+
+  it('does not snap back to selectedWorkshopId when workshops prop refreshes and does not jump to NYC on geolocation failure', async () => {
+    const onUpdateUserLocation = jest.fn();
+    const originalGeo = navigator.geolocation;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (_ok, err) => err({ code: 1, message: 'User denied Geolocation' }),
+      },
+    });
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockRejectedValue(new Error('Network unavailable'));
+
+    const { rerender } = render(
+      <LocalityMap
+        workshops={SAMPLE_WORKSHOPS}
+        selectedWorkshopId="w-1"
+        userLocation={{ lat: 31.4805, lng: 74.3239 }}
+        onUpdateUserLocation={onUpdateUserLocation}
+      />
+    );
+
+    expect(screen.getByText(/31\.4805°, 74\.3239°/)).toBeInTheDocument();
+
+    // Refreshing workshops list keeps map centered on user's location
+    rerender(
+      <LocalityMap
+        workshops={[...SAMPLE_WORKSHOPS]}
+        selectedWorkshopId="w-1"
+        userLocation={{ lat: 31.4805, lng: 74.3239 }}
+        onUpdateUserLocation={onUpdateUserLocation}
+      />
+    );
+    expect(screen.getByText(/31\.4805°, 74\.3239°/)).toBeInTheDocument();
+
+    // Clicking My Location when both browser geolocation and IP lookup fail must NOT jump to NYC
+    fireEvent.click(screen.getByRole('button', { name: /my location/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Unable to detect your location automatically/i)
+      ).toBeInTheDocument();
+    });
+    expect(onUpdateUserLocation).not.toHaveBeenCalled();
+    expect(screen.getByText(/31\.4805°, 74\.3239°/)).toBeInTheDocument();
+
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: originalGeo,
+    });
+    global.fetch = originalFetch;
+  });
 });

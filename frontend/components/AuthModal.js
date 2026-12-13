@@ -19,9 +19,17 @@ import {
   KeyRound,
   Sparkles,
   CreditCard,
+  Navigation,
+  Crosshair,
 } from 'lucide-react';
 import { apiRequest } from './apiClient';
 import BrandLogo from './BrandLogo';
+import {
+  detectCurrentLocation,
+  isValidCoordinates,
+  parseCoordinatePairString,
+  searchAddresses,
+} from './locationUtils';
 
 const PROTOTYPE_ACCOUNTS = {
   customer: {
@@ -123,12 +131,19 @@ export default function AuthModal({ onAuthSuccess }) {
   const [workshopName, setWorkshopName] = useState('');
   const [specialty, setSpecialty] = useState('Full-Service Repair & Rentals');
   const [address, setAddress] = useState('');
-  const [city, setCity] = useState('New York, NY');
+  const [city, setCity] = useState('');
   const [bayCount, setBayCount] = useState('4');
   const [offersRentals, setOffersRentals] = useState(true);
   const [offersRepairs, setOffersRepairs] = useState(true);
-  const [latitude, setLatitude] = useState('40.7527');
-  const [longitude, setLongitude] = useState('-73.9772');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [customerCity, setCustomerCity] = useState('');
+  const [customerLat, setCustomerLat] = useState('');
+  const [customerLng, setCustomerLng] = useState('');
+  const [locatingAddress, setLocatingAddress] = useState(false);
+  const [geocodingAddress, setGeocodingAddress] = useState(false);
+  const [locationStatusMsg, setLocationStatusMsg] = useState('');
   const [vehicleMake, setVehicleMake] = useState('');
   const [vehicleModel, setVehicleModel] = useState('');
   const [vehicleYear, setVehicleYear] = useState('2023');
@@ -150,11 +165,25 @@ export default function AuthModal({ onAuthSuccess }) {
       .catch(() => {});
   }, []);
 
-  const saveSessionAndProceed = (res) => {
+  const saveSessionAndProceed = (res, explicitLocation = null) => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem('automechanix_demo_user');
       if (res?.token) {
         window.localStorage.setItem('automechanix_token', res.token);
+      }
+      if (
+        explicitLocation &&
+        isValidCoordinates(explicitLocation.lat, explicitLocation.lng)
+      ) {
+        window.localStorage.setItem(
+          'automechanix_user_location',
+          JSON.stringify({
+            userId: res?.user?._id ? String(res.user._id) : '',
+            lat: Number(explicitLocation.lat),
+            lng: Number(explicitLocation.lng),
+            address: explicitLocation.address || '',
+          })
+        );
       }
     }
     onAuthSuccess(res.user);
@@ -164,6 +193,7 @@ export default function AuthModal({ onAuthSuccess }) {
     setSelectedPortalRole(role);
     setErrorMsg('');
     setSuccessMsg('');
+    setLocationStatusMsg('');
     const preset = PROTOTYPE_ACCOUNTS[role] || PROTOTYPE_ACCOUNTS.customer;
     setEmail(preset.email);
     setPassword(HARDCODED_PASSWORD);
@@ -174,6 +204,7 @@ export default function AuthModal({ onAuthSuccess }) {
     setAuthMode(nextMode);
     setErrorMsg('');
     setSuccessMsg('');
+    setLocationStatusMsg('');
     setConfirmPassword('');
     if (nextMode === 'register') {
       setEmail('');
@@ -227,6 +258,62 @@ export default function AuthModal({ onAuthSuccess }) {
     }
   };
 
+  const handleDetectMyLocation = async () => {
+    setLocatingAddress(true);
+    setLocationStatusMsg('');
+    setErrorMsg('');
+    try {
+      const detected = await detectCurrentLocation();
+      if (selectedPortalRole === 'business_owner') {
+        setLatitude(String(detected.lat));
+        setLongitude(String(detected.lng));
+        if (!address.trim() && detected.street) setAddress(detected.street);
+        if (!city.trim() && detected.city) setCity(detected.city);
+      } else {
+        setCustomerLat(String(detected.lat));
+        setCustomerLng(String(detected.lng));
+        if (detected.address) setCustomerAddress(detected.address);
+        if (detected.city) setCustomerCity(detected.city);
+      }
+      setLocationStatusMsg(
+        detected.address
+          ? `Detected${detected.source === 'ip' ? ' (approx)' : ''}: ${detected.address}`
+          : `Detected coordinates: ${detected.lat.toFixed(4)}, ${detected.lng.toFixed(4)}`
+      );
+    } catch (err) {
+      setLocationStatusMsg(err.message || 'Unable to detect your location automatically.');
+    } finally {
+      setLocatingAddress(false);
+    }
+  };
+
+  const handleGeocodeWorkshopAddress = async () => {
+    const query = [address.trim(), city.trim()].filter(Boolean).join(', ');
+    if (query.length < 2) {
+      setLocationStatusMsg('Enter a street address or city first.');
+      return;
+    }
+    setGeocodingAddress(true);
+    setLocationStatusMsg('');
+    try {
+      const results = await searchAddresses(query);
+      if (results.length === 0) {
+        setLocationStatusMsg('Could not match that address — enter coordinates manually.');
+        return;
+      }
+      const match = results[0];
+      setLatitude(String(Number(match.lat).toFixed(6)));
+      setLongitude(String(Number(match.lng).toFixed(6)));
+      setLocationStatusMsg(
+        `Matched: ${match.formattedAddress || `${match.lat}, ${match.lng}`}`
+      );
+    } catch {
+      setLocationStatusMsg('Unable to look up address coordinates right now.');
+    } finally {
+      setGeocodingAddress(false);
+    }
+  };
+
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -248,6 +335,63 @@ export default function AuthModal({ onAuthSuccess }) {
     const isOwnerRole = selectedPortalRole === 'business_owner';
     setLoading(true);
     try {
+      let resolvedLat = latitude;
+      let resolvedLng = longitude;
+      let cLat = customerLat;
+      let cLng = customerLng;
+      const cAddress = customerAddress.trim();
+      const cCity = customerCity.trim();
+
+      if (isOwnerRole) {
+        const pair = parseCoordinatePairString(resolvedLat);
+        if (pair && !String(resolvedLng || '').trim()) {
+          resolvedLat = String(pair.lat);
+          resolvedLng = String(pair.lng);
+        }
+
+        const hasLatText = String(resolvedLat ?? '').trim() !== '';
+        const hasLngText = String(resolvedLng ?? '').trim() !== '';
+
+        if (!hasLatText && !hasLngText && (address.trim() || city.trim())) {
+          const query = [address.trim(), city.trim()].filter(Boolean).join(', ');
+          if (query.length >= 2) {
+            try {
+              const matches = await searchAddresses(query);
+              if (matches.length > 0) {
+                resolvedLat = String(Number(matches[0].lat).toFixed(6));
+                resolvedLng = String(Number(matches[0].lng).toFixed(6));
+              }
+            } catch {
+              // Proceed without failing registration if geocoder is offline
+            }
+          }
+        } else if (
+          (hasLatText || hasLngText) &&
+          !isValidCoordinates(resolvedLat, resolvedLng)
+        ) {
+          setErrorMsg(
+            'Please enter valid Latitude (-90 to 90) and Longitude (-180 to 180) coordinates.'
+          );
+          setLoading(false);
+          return;
+        }
+      } else {
+        if (!isValidCoordinates(cLat, cLng) && cAddress.length >= 2) {
+          try {
+            const matches = await searchAddresses(cAddress);
+            if (matches.length > 0) {
+              cLat = String(Number(matches[0].lat).toFixed(6));
+              cLng = String(Number(matches[0].lng).toFixed(6));
+            }
+          } catch {
+            // Optional customer geocoding failure should not block registration
+          }
+        }
+      }
+
+      const ownerHasCoords = isOwnerRole && isValidCoordinates(resolvedLat, resolvedLng);
+      const customerHasCoords = !isOwnerRole && isValidCoordinates(cLat, cLng);
+
       const res = await apiRequest('/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -265,10 +409,22 @@ export default function AuthModal({ onAuthSuccess }) {
                 bayCount: Number(bayCount) || 4,
                 offersRentals,
                 offersRepairs,
-                latitude: Number(latitude) || 40.7527,
-                longitude: Number(longitude) || -73.9772,
+                ...(ownerHasCoords
+                  ? {
+                      latitude: Number(resolvedLat),
+                      longitude: Number(resolvedLng),
+                    }
+                  : {}),
               }
             : {
+                ...(cAddress ? { address: cAddress } : {}),
+                ...(cCity ? { city: cCity } : {}),
+                ...(customerHasCoords
+                  ? {
+                      latitude: Number(cLat),
+                      longitude: Number(cLng),
+                    }
+                  : {}),
                 vehicleMake: vehicleMake.trim(),
                 vehicleModel: vehicleModel.trim(),
                 vehicleYear: Number(vehicleYear) || 2023,
@@ -278,7 +434,12 @@ export default function AuthModal({ onAuthSuccess }) {
               }),
         }),
       });
-      saveSessionAndProceed(res);
+      saveSessionAndProceed(
+        res,
+        customerHasCoords
+          ? { lat: Number(cLat), lng: Number(cLng), address: cAddress || cCity }
+          : null
+      );
     } catch (err) {
       setErrorMsg(err.message || 'Failed to create account.');
     } finally {
@@ -705,9 +866,20 @@ export default function AuthModal({ onAuthSuccess }) {
 
                 {selectedPortalRole === 'business_owner' ? (
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                      <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Hub &amp; Workshop Details</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                        <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Hub &amp; Workshop Details</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDetectMyLocation}
+                        disabled={locatingAddress}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold"
+                      >
+                        <Navigation className="w-3 h-3" />
+                        <span>{locatingAddress ? 'Locating...' : 'Use My Location'}</span>
+                      </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <input
@@ -737,8 +909,33 @@ export default function AuthModal({ onAuthSuccess }) {
                         type="text"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        placeholder="City, State"
+                        placeholder="City, State / Country"
                         className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={latitude}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const pair = parseCoordinatePairString(val);
+                          if (pair) {
+                            setLatitude(String(pair.lat));
+                            setLongitude(String(pair.lng));
+                          } else {
+                            setLatitude(val);
+                          }
+                        }}
+                        placeholder="Latitude (e.g. 31.4805)"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={longitude}
+                        onChange={(e) => setLongitude(e.target.value)}
+                        placeholder="Longitude (e.g. 74.3239)"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900"
                       />
                       <input
                         type="number"
@@ -770,61 +967,119 @@ export default function AuthModal({ onAuthSuccess }) {
                         </label>
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={handleGeocodeWorkshopAddress}
+                        disabled={geocodingAddress || (!address.trim() && !city.trim())}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-300 text-slate-700 text-[11px] font-semibold"
+                      >
+                        <Crosshair className="w-3 h-3 text-blue-600" />
+                        <span>
+                          {geocodingAddress
+                            ? 'Looking up coordinates...'
+                            : 'Find Coords from Address'}
+                        </span>
+                      </button>
+                      {locationStatusMsg && (
+                        <span className="text-[11px] text-blue-700 font-medium">
+                          {locationStatusMsg}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ) : (
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                      <Car className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Personal Vehicle &amp; Driver License (Optional)</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={vehicleMake}
-                        onChange={(e) => setVehicleMake(e.target.value)}
-                        placeholder="Vehicle Make (e.g. Honda)"
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
-                      />
-                      <input
-                        type="text"
-                        value={vehicleModel}
-                        onChange={(e) => setVehicleModel(e.target.value)}
-                        placeholder="Model (e.g. Accord)"
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
-                      />
-                      <input
-                        type="number"
-                        value={vehicleYear}
-                        onChange={(e) => setVehicleYear(e.target.value)}
-                        placeholder="Year"
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900"
-                      />
-                      <input
-                        type="text"
-                        value={licensePlate}
-                        onChange={(e) => setLicensePlate(e.target.value)}
-                        placeholder="License Plate"
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 pt-1">
-                      <div className="col-span-2 relative">
-                        <CreditCard className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={driverLicenseNumber}
-                          onChange={(e) => setDriverLicenseNumber(e.target.value)}
-                          placeholder="Driver License # (for rentals)"
-                          className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
-                        />
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                          <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Your Current Location (Optional)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleDetectMyLocation}
+                          disabled={locatingAddress}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          <span>
+                            {locatingAddress ? 'Detecting...' : 'Use Current Location'}
+                          </span>
+                        </button>
                       </div>
                       <input
                         type="text"
-                        value={driverLicenseState}
-                        onChange={(e) => setDriverLicenseState(e.target.value)}
-                        placeholder="State (NY)"
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                        value={customerAddress}
+                        onChange={(e) => {
+                          setCustomerAddress(e.target.value);
+                          setCustomerLat('');
+                          setCustomerLng('');
+                        }}
+                        placeholder="Current address or city (auto-detected or enter manually)"
+                        className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
                       />
+                      {locationStatusMsg && (
+                        <p className="text-[11px] text-blue-700 font-medium">
+                          {locationStatusMsg}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                        <Car className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Personal Vehicle &amp; Driver License (Optional)</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={vehicleMake}
+                          onChange={(e) => setVehicleMake(e.target.value)}
+                          placeholder="Vehicle Make (e.g. Honda)"
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={vehicleModel}
+                          onChange={(e) => setVehicleModel(e.target.value)}
+                          placeholder="Model (e.g. Accord)"
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                        />
+                        <input
+                          type="number"
+                          value={vehicleYear}
+                          onChange={(e) => setVehicleYear(e.target.value)}
+                          placeholder="Year"
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={licensePlate}
+                          onChange={(e) => setLicensePlate(e.target.value)}
+                          placeholder="License Plate"
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <div className="col-span-2 relative">
+                          <CreditCard className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={driverLicenseNumber}
+                            onChange={(e) => setDriverLicenseNumber(e.target.value)}
+                            placeholder="Driver License # (for rentals)"
+                            className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={driverLicenseState}
+                          onChange={(e) => setDriverLicenseState(e.target.value)}
+                          placeholder="State (NY)"
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono uppercase text-slate-900"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}

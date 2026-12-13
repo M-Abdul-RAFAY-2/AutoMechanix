@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   Layers,
   AlertTriangle,
+  Search,
+  X,
 } from 'lucide-react';
 import {
   getGoogleMapsApiKey,
@@ -21,6 +23,12 @@ import {
   loadGoogleMapsApi,
   subscribeGoogleMapsAuthFailure,
 } from './googleMapsLoader';
+import {
+  detectCurrentLocation,
+  isValidCoordinates,
+  reverseGeocodeCoords,
+  searchAddresses,
+} from './locationUtils';
 
 const TILE_SIZE = 256;
 
@@ -177,7 +185,9 @@ export default function LocalityMap({
   onBookWorkshop,
   onViewFleet,
   userLocation,
+  userAddress = '',
   onUpdateUserLocation,
+  onAddressResolved = null,
   radiusKm,
   onRadiusChange,
   pickerMode = false,
@@ -193,12 +203,19 @@ export default function LocalityMap({
   const radiusCircleRef = useRef(null);
   const pickerMarkerRef = useRef(null);
 
+  const hasValidPicker =
+    pickerMode && isValidCoordinates(pickerCoords?.lat, pickerCoords?.lng);
+  const hasValidUserLoc = isValidCoordinates(userLocation?.lat, userLocation?.lng);
+
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 470 });
   const [zoom, setZoom] = useState(12);
-  const [center, setCenter] = useState({
-    lat: userLocation?.lat || 40.738,
-    lng: userLocation?.lng || -73.992,
-  });
+  const [center, setCenter] = useState(() =>
+    hasValidPicker
+      ? { lat: Number(pickerCoords.lat), lng: Number(pickerCoords.lng) }
+      : hasValidUserLoc
+      ? { lat: Number(userLocation.lat), lng: Number(userLocation.lng) }
+      : { lat: 40.738, lng: -73.992 }
+  );
   const [mapProvider, setMapProvider] = useState(() =>
     !apiKey || hasGoogleMapsAuthFailed() ? 'fallback' : 'loading'
   );
@@ -213,17 +230,23 @@ export default function LocalityMap({
     moved: false,
   });
   const [locating, setLocating] = useState(false);
+  const [pinMode, setPinMode] = useState(false);
+  const [locationNotice, setLocationNotice] = useState('');
+  const [resolvedAddress, setResolvedAddress] = useState(userAddress || '');
 
-  const latestPropsRef = useRef({
-    pickerMode,
-    onPickCoordinates,
-    onSelectWorkshop,
-  });
-  latestPropsRef.current = {
-    pickerMode,
-    onPickCoordinates,
-    onSelectWorkshop,
-  };
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchingAddress, setSearchingAddress] = useState(false);
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchNotice, setSearchNotice] = useState('');
+
+  const workshopsRef = useRef(workshops);
+  workshopsRef.current = workshops;
+  const prevSelectedWorkshopIdRef = useRef(selectedWorkshopId);
+  const prevUserLocRef = useRef(
+    hasValidUserLoc
+      ? { lat: Number(userLocation.lat), lng: Number(userLocation.lng) }
+      : null
+  );
 
   const latestCenterRef = useRef(center);
   latestCenterRef.current = center;
@@ -231,6 +254,12 @@ export default function LocalityMap({
   latestZoomRef.current = zoom;
   const latestMapTypeRef = useRef(mapTypeId);
   latestMapTypeRef.current = mapTypeId;
+
+  useEffect(() => {
+    if (userAddress) {
+      setResolvedAddress(userAddress);
+    }
+  }, [userAddress]);
 
   const panToCoords = useCallback((coords, nextZoom) => {
     setCenter(coords);
@@ -245,6 +274,68 @@ export default function LocalityMap({
     }
   }, []);
 
+  const resolveAndNotifyAddress = useCallback(
+    async (coords) => {
+      try {
+        const resolved = await reverseGeocodeCoords(coords.lat, coords.lng);
+        if (resolved) {
+          if (resolved.formattedAddress) {
+            setResolvedAddress(resolved.formattedAddress);
+          }
+          if (onAddressResolved) {
+            onAddressResolved({
+              ...resolved,
+              lat: coords.lat,
+              lng: coords.lng,
+              address: resolved.formattedAddress || '',
+            });
+          }
+        }
+      } catch {
+        // Reverse geocoding failure is non-fatal
+      }
+    },
+    [onAddressResolved]
+  );
+
+  const handleMapClickCoordinates = useCallback(
+    (coords) => {
+      if (!isValidCoordinates(coords?.lat, coords?.lng)) return;
+      if (pickerMode && onPickCoordinates) {
+        onPickCoordinates(coords);
+        resolveAndNotifyAddress(coords);
+        return;
+      }
+      if (!pickerMode && pinMode) {
+        setPinMode(false);
+        setLocationNotice('');
+        panToCoords(coords, Math.max(latestZoomRef.current, 13));
+        if (onUpdateUserLocation) onUpdateUserLocation(coords);
+        resolveAndNotifyAddress(coords);
+      }
+    },
+    [pickerMode, pinMode, onPickCoordinates, onUpdateUserLocation, panToCoords, resolveAndNotifyAddress]
+  );
+
+  const latestPropsRef = useRef({
+    pickerMode,
+    pinMode,
+    onPickCoordinates,
+    onSelectWorkshop,
+    onUpdateUserLocation,
+    handleMapClickCoordinates,
+    resolveAndNotifyAddress,
+  });
+  latestPropsRef.current = {
+    pickerMode,
+    pinMode,
+    onPickCoordinates,
+    onSelectWorkshop,
+    onUpdateUserLocation,
+    handleMapClickCoordinates,
+    resolveAndNotifyAddress,
+  };
+
   useEffect(() => {
     const updateSize = () => {
       if (containerRef.current) {
@@ -256,7 +347,15 @@ export default function LocalityMap({
     };
     updateSize();
     window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      observer = new ResizeObserver(updateSize);
+      observer.observe(containerRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', updateSize);
+      observer?.disconnect();
+    };
   }, []);
 
   // Load Google Maps JavaScript API when key is configured
@@ -343,17 +442,12 @@ export default function LocalityMap({
     });
 
     map.addListener?.('click', (event) => {
-      if (
-        latestPropsRef.current.pickerMode &&
-        latestPropsRef.current.onPickCoordinates &&
-        event?.latLng
-      ) {
-        const coords = {
-          lat: Number(event.latLng.lat().toFixed(6)),
-          lng: Number(event.latLng.lng().toFixed(6)),
-        };
-        latestPropsRef.current.onPickCoordinates(coords);
-      }
+      if (!event?.latLng) return;
+      const coords = {
+        lat: Number(event.latLng.lat().toFixed(6)),
+        lng: Number(event.latLng.lng().toFixed(6)),
+      };
+      latestPropsRef.current.handleMapClickCoordinates?.(coords);
     });
 
     return () => {
@@ -386,9 +480,9 @@ export default function LocalityMap({
   // Sync external pickerCoords changes
   useEffect(() => {
     if (!pickerMode) return;
-    const lat = Number(pickerCoords?.lat);
-    const lng = Number(pickerCoords?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (!isValidCoordinates(pickerCoords?.lat, pickerCoords?.lng)) return;
+    const lat = Number(pickerCoords.lat);
+    const lng = Number(pickerCoords.lng);
     if (
       Math.abs(lat - latestCenterRef.current.lat) > 0.00001 ||
       Math.abs(lng - latestCenterRef.current.lng) > 0.00001
@@ -397,23 +491,50 @@ export default function LocalityMap({
     }
   }, [pickerMode, pickerCoords?.lat, pickerCoords?.lng, panToCoords]);
 
-  // Sync selectedWorkshopId changes
+  // Sync external userLocation changes after mount (e.g., async GPS/IP geolocation or search)
   useEffect(() => {
-    if (!pickerMode && selectedWorkshopId) {
-      const target = workshops.find(
-        (w) => String(w._id) === String(selectedWorkshopId)
-      );
-      if (
-        target &&
-        Number.isFinite(target.latitude) &&
-        Number.isFinite(target.longitude)
-      ) {
-        panToCoords({ lat: target.latitude, lng: target.longitude });
-      }
+    if (pickerMode) return;
+    if (!isValidCoordinates(userLocation?.lat, userLocation?.lng)) return;
+    const lat = Number(userLocation.lat);
+    const lng = Number(userLocation.lng);
+    const prev = prevUserLocRef.current;
+    if (
+      !prev ||
+      Math.abs(lat - prev.lat) > 0.00001 ||
+      Math.abs(lng - prev.lng) > 0.00001
+    ) {
+      prevUserLocRef.current = { lat, lng };
+      panToCoords({ lat, lng }, Math.max(latestZoomRef.current, 12));
     }
-  }, [selectedWorkshopId, pickerMode, workshops, panToCoords]);
+  }, [pickerMode, userLocation?.lat, userLocation?.lng, panToCoords]);
 
-  // Sync workshop markers on Google Map
+  // Pan to newly selected workshop ONLY when user switches selectedWorkshopId (never on workshops array refresh)
+  useEffect(() => {
+    const prevId = prevSelectedWorkshopIdRef.current;
+    prevSelectedWorkshopIdRef.current = selectedWorkshopId;
+
+    if (pickerMode || !selectedWorkshopId || prevId === selectedWorkshopId) {
+      return;
+    }
+
+    // Keep centered on customer's real location when initial default hub auto-selects
+    if (!prevId && prevUserLocRef.current) {
+      return;
+    }
+
+    const target = workshopsRef.current.find(
+      (w) => String(w._id) === String(selectedWorkshopId)
+    );
+    if (
+      target &&
+      Number.isFinite(target.latitude) &&
+      Number.isFinite(target.longitude)
+    ) {
+      panToCoords({ lat: target.latitude, lng: target.longitude });
+    }
+  }, [selectedWorkshopId, pickerMode, panToCoords]);
+
+  // Sync workshop markers on Google Map (hidden in pickerMode so stale pins never overlap)
   useEffect(() => {
     if (mapProvider !== 'google' || !googleMapRef.current) return;
     const googleMaps = window.google?.maps;
@@ -421,6 +542,8 @@ export default function LocalityMap({
 
     workshopMarkersRef.current.forEach((m) => m.setMap?.(null));
     workshopMarkersRef.current = [];
+
+    if (pickerMode) return;
 
     workshops.forEach((workshop) => {
       if (!Number.isFinite(workshop.latitude) || !Number.isFinite(workshop.longitude)) {
@@ -439,7 +562,7 @@ export default function LocalityMap({
       });
       workshopMarkersRef.current.push(marker);
     });
-  }, [mapProvider, workshops, selectedWorkshopId]);
+  }, [mapProvider, workshops, selectedWorkshopId, pickerMode]);
 
   // Sync user location marker and radius circle on Google Map
   useEffect(() => {
@@ -456,9 +579,9 @@ export default function LocalityMap({
       radiusCircleRef.current = null;
     }
 
-    const lat = Number(userLocation?.lat);
-    const lng = Number(userLocation?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (!isValidCoordinates(userLocation?.lat, userLocation?.lng)) return;
+    const lat = Number(userLocation.lat);
+    const lng = Number(userLocation.lng);
 
     if (googleMaps.Marker) {
       userMarkerRef.current = new googleMaps.Marker({
@@ -498,9 +621,9 @@ export default function LocalityMap({
     }
 
     if (!pickerMode) return;
-    const lat = Number(pickerCoords?.lat);
-    const lng = Number(pickerCoords?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (!isValidCoordinates(pickerCoords?.lat, pickerCoords?.lng)) return;
+    const lat = Number(pickerCoords.lat);
+    const lng = Number(pickerCoords.lng);
 
     const marker = new googleMaps.Marker({
       map: googleMapRef.current,
@@ -513,10 +636,12 @@ export default function LocalityMap({
 
     marker.addListener?.('dragend', (event) => {
       if (event?.latLng && latestPropsRef.current.onPickCoordinates) {
-        latestPropsRef.current.onPickCoordinates({
+        const coords = {
           lat: Number(event.latLng.lat().toFixed(6)),
           lng: Number(event.latLng.lng().toFixed(6)),
-        });
+        };
+        latestPropsRef.current.onPickCoordinates(coords);
+        latestPropsRef.current.resolveAndNotifyAddress?.(coords);
       }
     });
 
@@ -582,45 +707,90 @@ export default function LocalityMap({
     setIsDragging(false);
     if (
       !dragStartRef.current.moved &&
-      pickerMode &&
-      onPickCoordinates &&
+      (pickerMode || pinMode) &&
       containerRef.current &&
       clientX !== undefined &&
       clientY !== undefined
     ) {
       const rect = containerRef.current.getBoundingClientRect();
       const coords = containerXYToLatLng(clientX - rect.left, clientY - rect.top);
-      onPickCoordinates(coords);
+      handleMapClickCoordinates(coords);
     }
   };
 
-  const handleLocateMe = () => {
+  const handleLocateMe = async () => {
     setLocating(true);
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const coords = {
-            lat: Number(pos.coords.latitude.toFixed(5)),
-            lng: Number(pos.coords.longitude.toFixed(5)),
-          };
-          panToCoords(coords, 13);
-          if (onUpdateUserLocation) onUpdateUserLocation(coords);
-          if (pickerMode && onPickCoordinates) onPickCoordinates(coords);
-          setLocating(false);
-        },
-        () => {
-          const fallback = { lat: 40.742, lng: -73.988 };
-          panToCoords(fallback, 12);
-          if (onUpdateUserLocation) onUpdateUserLocation(fallback);
-          setLocating(false);
-        },
-        { timeout: 4000 }
+    setLocationNotice('');
+    try {
+      const result = await detectCurrentLocation();
+      const coords = { lat: result.lat, lng: result.lng };
+      panToCoords(coords, 14);
+      setResolvedAddress(result.address || result.city || '');
+      if (result.source === 'ip') {
+        setLocationNotice(
+          'Approximate location detected via network — search your exact address or click "Pin Location" to refine.'
+        );
+      }
+      if (onUpdateUserLocation) onUpdateUserLocation(coords);
+      if (onAddressResolved) onAddressResolved(result);
+      if (pickerMode && onPickCoordinates) onPickCoordinates(coords);
+    } catch (err) {
+      setLocationNotice(
+        err?.message ||
+          'Unable to detect your location. Search your address below or click the map to pin it.'
       );
-    } else {
-      const fallback = { lat: 40.742, lng: -73.988 };
-      panToCoords(fallback, 12);
-      if (onUpdateUserLocation) onUpdateUserLocation(fallback);
+    } finally {
       setLocating(false);
+    }
+  };
+
+  const applySearchResult = (item) => {
+    const coords = { lat: Number(item.lat), lng: Number(item.lng) };
+    if (!isValidCoordinates(coords.lat, coords.lng)) return;
+    const formatted = item.formattedAddress || item.displayName || '';
+    panToCoords(coords, 14);
+    setResolvedAddress(formatted);
+    setSearchResults([]);
+    setSearchNotice('');
+    setLocationNotice('');
+    if (pickerMode && onPickCoordinates) {
+      onPickCoordinates(coords);
+    } else if (!pickerMode && onUpdateUserLocation) {
+      onUpdateUserLocation(coords);
+    }
+    if (onAddressResolved) {
+      onAddressResolved({
+        ...item,
+        lat: coords.lat,
+        lng: coords.lng,
+        address: formatted,
+      });
+    }
+  };
+
+  const handleAddressSearch = async (e) => {
+    e.preventDefault();
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchNotice('Enter at least 2 characters or a lat, lng pair.');
+      return;
+    }
+    setSearchingAddress(true);
+    setSearchNotice('');
+    setSearchResults([]);
+    try {
+      const results = await searchAddresses(trimmed);
+      if (results.length === 0) {
+        setSearchNotice('No matching address found — try adding city/country or lat, lng.');
+      } else if (results.length === 1) {
+        applySearchResult(results[0]);
+      } else {
+        setSearchResults(results);
+      }
+    } catch {
+      setSearchNotice('Address lookup failed. Please try again.');
+    } finally {
+      setSearchingAddress(false);
     }
   };
 
@@ -645,12 +815,12 @@ export default function LocalityMap({
     return (radiusKm * 1000) / metersPerPixel;
   };
 
-  const userPoint = userLocation
-    ? latLngToContainerXY(userLocation.lat, userLocation.lng)
+  const userPoint = isValidCoordinates(userLocation?.lat, userLocation?.lng)
+    ? latLngToContainerXY(Number(userLocation.lat), Number(userLocation.lng))
     : null;
   const radiusPx = getRadiusPixels();
   const pickerPoint =
-    pickerMode && pickerCoords
+    pickerMode && isValidCoordinates(pickerCoords?.lat, pickerCoords?.lng)
       ? latLngToContainerXY(Number(pickerCoords.lat), Number(pickerCoords.lng))
       : null;
 
@@ -659,38 +829,45 @@ export default function LocalityMap({
   const gridOffsetX = -(centerWorldX % 64);
   const gridOffsetY = -(centerWorldY % 64);
 
-  // Stylized Hudson & East River polygons in geographic coordinates (fallback map)
-  const hudsonRiverPts = [
-    [40.79, -74.005],
-    [40.75, -74.012],
-    [40.71, -74.022],
-    [40.68, -74.028],
-    [40.68, -74.04],
-    [40.71, -74.032],
-    [40.75, -74.023],
-    [40.79, -74.016],
-  ]
-    .map(([la, ln]) => {
-      const p = latLngToContainerXY(la, ln);
-      return `${p.x},${p.y}`;
-    })
-    .join(' ');
+  const isNearNYC =
+    Math.abs(center.lat - 40.74) < 1 && Math.abs(center.lng + 73.99) < 1;
 
-  const eastRiverPts = [
-    [40.78, -73.94],
-    [40.745, -73.963],
-    [40.712, -73.972],
-    [40.695, -74.002],
-    [40.695, -73.99],
-    [40.714, -73.962],
-    [40.745, -73.952],
-    [40.78, -73.928],
-  ]
-    .map(([la, ln]) => {
-      const p = latLngToContainerXY(la, ln);
-      return `${p.x},${p.y}`;
-    })
-    .join(' ');
+  // Stylized Hudson & East River polygons in geographic coordinates (fallback map near NYC)
+  const hudsonRiverPts = isNearNYC
+    ? [
+        [40.79, -74.005],
+        [40.75, -74.012],
+        [40.71, -74.022],
+        [40.68, -74.028],
+        [40.68, -74.04],
+        [40.71, -74.032],
+        [40.75, -74.023],
+        [40.79, -74.016],
+      ]
+        .map(([la, ln]) => {
+          const p = latLngToContainerXY(la, ln);
+          return `${p.x},${p.y}`;
+        })
+        .join(' ')
+    : '';
+
+  const eastRiverPts = isNearNYC
+    ? [
+        [40.78, -73.94],
+        [40.745, -73.963],
+        [40.712, -73.972],
+        [40.695, -74.002],
+        [40.695, -73.99],
+        [40.714, -73.962],
+        [40.745, -73.952],
+        [40.78, -73.928],
+      ]
+        .map(([la, ln]) => {
+          const p = latLngToContainerXY(la, ln);
+          return `${p.x},${p.y}`;
+        })
+        .join(' ')
+    : '';
 
   const statusBadge =
     mapProvider === 'google'
@@ -717,26 +894,37 @@ export default function LocalityMap({
     <div className="relative z-0 isolate rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-card">
       {/* Top Map Control Bar */}
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <MapPin className="w-4 h-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-900 leading-tight">
+              <span className="text-xs font-bold text-slate-900 leading-tight truncate">
                 {pickerMode
                   ? 'Click Map to Set Hub Coordinates'
                   : 'Interactive Mobility & Repair Hub Map'}
               </span>
               <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${statusBadge.className}`}
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${statusBadge.className}`}
               >
                 {statusBadge.label}
               </span>
             </div>
-            <span className="text-[11px] font-mono text-slate-400">
-              {center.lat.toFixed(4)}°, {center.lng.toFixed(4)}° • Zoom {zoom}x
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+              <span className="font-mono">
+                {center.lat.toFixed(4)}°, {center.lng.toFixed(4)}° • Zoom {zoom}x
+              </span>
+              {resolvedAddress && (
+                <span
+                  data-testid="map-resolved-address"
+                  className="text-slate-600 font-medium truncate max-w-[260px]"
+                  title={resolvedAddress}
+                >
+                  • {resolvedAddress}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -775,6 +963,22 @@ export default function LocalityMap({
             </button>
           )}
 
+          {!pickerMode && (
+            <button
+              type="button"
+              onClick={() => setPinMode((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                pinMode
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+              }`}
+              title="Click on map to set your exact location"
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>{pinMode ? 'Click Map...' : 'Pin Location'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleLocateMe}
@@ -785,6 +989,82 @@ export default function LocalityMap({
             <span>{locating ? 'Locating...' : 'My Location'}</span>
           </button>
         </div>
+      </div>
+
+      {/* Address & Coordinate Search Bar */}
+      <div className="bg-slate-50/90 border-b border-slate-200 px-4 py-2 relative">
+        <form onSubmit={handleAddressSearch} className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchNotice('');
+              }}
+              placeholder="Search address, city, or paste lat, lng (e.g. Model Town Lahore or 31.4805, 74.3239)..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-white border border-slate-200 focus:border-blue-600 text-xs text-slate-900 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchResults([]);
+                  setSearchNotice('');
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={searchingAddress}
+            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-blue-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors shrink-0"
+          >
+            {searchingAddress ? 'Finding...' : 'Find'}
+          </button>
+        </form>
+
+        {searchNotice && (
+          <p className="mt-1.5 text-[11px] text-amber-700 font-medium">{searchNotice}</p>
+        )}
+
+        {searchResults.length > 0 && (
+          <div className="mt-1.5 rounded-xl bg-white border border-slate-200 shadow-floating divide-y divide-slate-100 max-h-44 overflow-y-auto z-40 relative">
+            {searchResults.map((item, idx) => (
+              <button
+                key={`${item.lat}-${item.lng}-${idx}`}
+                type="button"
+                onClick={() => applySearchResult(item)}
+                className="w-full px-3 py-2 text-left hover:bg-blue-50 flex items-start justify-between gap-2 text-xs transition-colors"
+              >
+                <span className="text-slate-800 font-medium">
+                  {item.formattedAddress || item.displayName}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                  {Number(item.lat).toFixed(4)}, {Number(item.lng).toFixed(4)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {locationNotice && (
+          <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium flex items-center justify-between gap-2">
+            <span>{locationNotice}</span>
+            <button
+              type="button"
+              onClick={() => setLocationNotice('')}
+              className="text-amber-600 hover:text-amber-900 shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Interactive Map Viewport */}
@@ -832,7 +1112,9 @@ export default function LocalityMap({
               endDrag(t?.clientX, t?.clientY);
             }}
             className={`absolute inset-0 w-full h-full touch-none ${
-              pickerMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+              pickerMode || pinMode
+                ? 'cursor-crosshair'
+                : 'cursor-grab active:cursor-grabbing'
             }`}
           >
             <svg
@@ -863,10 +1145,14 @@ export default function LocalityMap({
               </defs>
 
               <rect width="100%" height="100%" fill="url(#hub-street-grid)" />
-              <polygon points={hudsonRiverPts} fill="#DBEAFE" opacity="0.7" />
-              <polygon points={eastRiverPts} fill="#DBEAFE" opacity="0.7" />
+              {hudsonRiverPts && (
+                <polygon points={hudsonRiverPts} fill="#DBEAFE" opacity="0.7" />
+              )}
+              {eastRiverPts && (
+                <polygon points={eastRiverPts} fill="#DBEAFE" opacity="0.7" />
+              )}
 
-              {workshops.length > 1 && (
+              {!pickerMode && workshops.length > 1 && (
                 <polyline
                   fill="none"
                   stroke="#93C5FD"
@@ -882,27 +1168,28 @@ export default function LocalityMap({
               )}
             </svg>
 
-            {/* District Labels */}
-            {VECTOR_DISTRICTS.map((dist) => {
-              const pt = latLngToContainerXY(dist.lat, dist.lng);
-              if (
-                pt.x < -50 ||
-                pt.x > viewportSize.width + 50 ||
-                pt.y < -20 ||
-                pt.y > viewportSize.height + 20
-              ) {
-                return null;
-              }
-              return (
-                <div
-                  key={dist.name}
-                  style={{ left: `${pt.x}px`, top: `${pt.y}px` }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none text-[10px] font-bold tracking-widest text-slate-400/90 uppercase whitespace-nowrap"
-                >
-                  {dist.name}
-                </div>
-              );
-            })}
+            {/* District Labels (only when viewing NYC metro region) */}
+            {isNearNYC &&
+              VECTOR_DISTRICTS.map((dist) => {
+                const pt = latLngToContainerXY(dist.lat, dist.lng);
+                if (
+                  pt.x < -50 ||
+                  pt.x > viewportSize.width + 50 ||
+                  pt.y < -20 ||
+                  pt.y > viewportSize.height + 20
+                ) {
+                  return null;
+                }
+                return (
+                  <div
+                    key={dist.name}
+                    style={{ left: `${pt.x}px`, top: `${pt.y}px` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none text-[10px] font-bold tracking-widest text-slate-400/90 uppercase whitespace-nowrap"
+                  >
+                    {dist.name}
+                  </div>
+                );
+              })}
 
             {/* Spatial Radius Circle */}
             {!pickerMode && userPoint && radiusPx && radiusPx > 10 && (
@@ -933,74 +1220,75 @@ export default function LocalityMap({
               </div>
             )}
 
-            {/* Hub Pins */}
-            {workshops.map((workshop) => {
-              const pos = latLngToContainerXY(workshop.latitude, workshop.longitude);
-              if (
-                pos.x < -90 ||
-                pos.x > viewportSize.width + 90 ||
-                pos.y < -90 ||
-                pos.y > viewportSize.height + 90
-              ) {
-                return null;
-              }
-              const isSelected = String(workshop._id) === String(selectedWorkshopId);
+            {/* Hub Pins (hidden in pickerMode) */}
+            {!pickerMode &&
+              workshops.map((workshop) => {
+                const pos = latLngToContainerXY(workshop.latitude, workshop.longitude);
+                if (
+                  pos.x < -90 ||
+                  pos.x > viewportSize.width + 90 ||
+                  pos.y < -90 ||
+                  pos.y > viewportSize.height + 90
+                ) {
+                  return null;
+                }
+                const isSelected = String(workshop._id) === String(selectedWorkshopId);
 
-              return (
-                <div
-                  key={workshop._id}
-                  style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-                  className={`absolute -translate-x-1/2 -translate-y-full z-20 transition-transform ${
-                    isSelected ? 'scale-105 z-30' : 'hover:scale-105'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (onSelectWorkshop) onSelectWorkshop(workshop._id);
-                    }}
-                    className="flex flex-col items-center focus:outline-none"
+                return (
+                  <div
+                    key={workshop._id}
+                    style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+                    className={`absolute -translate-x-1/2 -translate-y-full z-20 transition-transform ${
+                      isSelected ? 'scale-105 z-30' : 'hover:scale-105'
+                    }`}
                   >
-                    <div
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-floating transition-colors ${
-                        isSelected
-                          ? 'bg-blue-600 text-white border-blue-700'
-                          : 'bg-white text-slate-900 border-slate-300 hover:border-blue-500'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onSelectWorkshop) onSelectWorkshop(workshop._id);
+                      }}
+                      className="flex flex-col items-center focus:outline-none"
                     >
-                      <Wrench
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isSelected ? 'text-blue-100' : 'text-blue-600'
+                      <div
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-floating transition-colors ${
+                          isSelected
+                            ? 'bg-blue-600 text-white border-blue-700'
+                            : 'bg-white text-slate-900 border-slate-300 hover:border-blue-500'
+                        }`}
+                      >
+                        <Wrench
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isSelected ? 'text-blue-100' : 'text-blue-600'
+                          }`}
+                        />
+                        <span className="text-xs font-semibold whitespace-nowrap max-w-[125px] truncate">
+                          {workshop.workshopName.split(' ')[0]}{' '}
+                          {workshop.workshopName.split(' ')[1] || ''}
+                        </span>
+                        {workshop.startingDailyRate && (
+                          <span
+                            className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md ${
+                              isSelected
+                                ? 'bg-blue-700 text-white'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            ${workshop.startingDailyRate}/d
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`w-2.5 h-2.5 rotate-45 -mt-1 border-r border-b ${
+                          isSelected
+                            ? 'bg-blue-600 border-blue-700'
+                            : 'bg-white border-slate-300'
                         }`}
                       />
-                      <span className="text-xs font-semibold whitespace-nowrap max-w-[125px] truncate">
-                        {workshop.workshopName.split(' ')[0]}{' '}
-                        {workshop.workshopName.split(' ')[1] || ''}
-                      </span>
-                      {workshop.startingDailyRate && (
-                        <span
-                          className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md ${
-                            isSelected
-                              ? 'bg-blue-700 text-white'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          ${workshop.startingDailyRate}/d
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className={`w-2.5 h-2.5 rotate-45 -mt-1 border-r border-b ${
-                        isSelected
-                          ? 'bg-blue-600 border-blue-700'
-                          : 'bg-white border-slate-300'
-                      }`}
-                    />
-                  </button>
-                </div>
-              );
-            })}
+                    </button>
+                  </div>
+                );
+              })}
 
             {/* Picker Pin */}
             {pickerMode && pickerPoint && (

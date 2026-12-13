@@ -4,6 +4,19 @@ const User = require('../models/User');
 const ServiceItem = require('../models/ServiceItem');
 const { getDbStatus, memoryStore, persistMemoryStore } = require('../config/db');
 const { signToken, sanitizeUser } = require('../middleware/authMiddleware');
+const { emitRealtimeEvent } = require('../config/socket');
+
+const parseOptionalCoordinate = (raw, min, max) => {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { provided: false, valid: true, value: null };
+  }
+  const num = Number(raw);
+  return {
+    provided: true,
+    valid: Number.isFinite(num) && num >= min && num <= max,
+    value: num,
+  };
+};
 
 // POST /api/auth/register
 const registerUser = async (req, res, next) => {
@@ -48,8 +61,17 @@ const registerUser = async (req, res, next) => {
     const normalizedEmail = email.toLowerCase().trim();
     const { isMongoConnected } = getDbStatus();
 
-    const lat = Number.isFinite(Number(latitude)) ? Number(latitude) : 40.7589;
-    const lng = Number.isFinite(Number(longitude)) ? Number(longitude) : -73.9851;
+    const latCheck = parseOptionalCoordinate(latitude, -90, 90);
+    const lngCheck = parseOptionalCoordinate(longitude, -180, 180);
+    if (!latCheck.valid || !lngCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Latitude must be between -90 and 90, and longitude between -180 and 180.',
+      });
+    }
+
+    const lat = latCheck.provided ? latCheck.value : 40.7589;
+    const lng = lngCheck.provided ? lngCheck.value : -73.9851;
     const isOwnerRole = role === 'business_owner';
 
     const initialVehicle =
@@ -113,6 +135,15 @@ const registerUser = async (req, res, next) => {
           }
         : {},
       savedVehicles: initialVehicle ? [initialVehicle] : [],
+      customerLocation:
+        !isOwnerRole && (address || city || (latCheck.provided && lngCheck.provided))
+          ? {
+              address: address ? String(address).trim() : '',
+              city: city ? String(city).trim() : '',
+              latitude: latCheck.provided ? latCheck.value : null,
+              longitude: lngCheck.provided ? lngCheck.value : null,
+            }
+          : {},
     };
 
     let createdUser;
@@ -185,13 +216,34 @@ const registerUser = async (req, res, next) => {
       persistMemoryStore();
     }
 
+    const sanitizedCreated = sanitizeUser(createdUser);
+    if (isOwnerRole) {
+      emitRealtimeEvent(
+        'workshop:created',
+        {
+          workshopId: String(createdUser._id),
+          workshopName:
+            sanitizedCreated.workshopProfile?.workshopName || sanitizedCreated.name,
+          address: sanitizedCreated.workshopProfile?.address || '',
+          city: sanitizedCreated.workshopProfile?.city || '',
+          latitude: lat,
+          longitude: lng,
+          user: sanitizedCreated,
+          message: `New business hub registered: ${
+            sanitizedCreated.workshopProfile?.workshopName || sanitizedCreated.name
+          }`,
+        },
+        { workshopId: String(createdUser._id) }
+      );
+    }
+
     return res.status(201).json({
       success: true,
       message: isOwnerRole
         ? 'Business hub registered successfully.'
         : 'Customer account created successfully.',
       token: signToken(createdUser),
-      user: sanitizeUser(createdUser),
+      user: sanitizedCreated,
     });
   } catch (error) {
     return next(error);
@@ -346,8 +398,26 @@ const updateCustomerProfile = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
 
-    const { name, phone, driverLicense, savedVehicles, vehicleInfo } = req.body;
+    const { name, phone, driverLicense, savedVehicles, vehicleInfo, customerLocation } = req.body;
     const { isMongoConnected } = getDbStatus();
+
+    let normalizedCustomerLocation = null;
+    if (customerLocation && typeof customerLocation === 'object') {
+      const cLatCheck = parseOptionalCoordinate(customerLocation.latitude, -90, 90);
+      const cLngCheck = parseOptionalCoordinate(customerLocation.longitude, -180, 180);
+      if (!cLatCheck.valid || !cLngCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: 'Latitude must be between -90 and 90, and longitude between -180 and 180.',
+        });
+      }
+      normalizedCustomerLocation = {
+        address: String(customerLocation.address || '').trim(),
+        city: String(customerLocation.city || '').trim(),
+        latitude: cLatCheck.provided ? cLatCheck.value : null,
+        longitude: cLngCheck.provided ? cLngCheck.value : null,
+      };
+    }
 
     const normalizedSavedVehicles = Array.isArray(savedVehicles)
       ? savedVehicles.map((v) => ({
@@ -391,6 +461,9 @@ const updateCustomerProfile = async (req, res, next) => {
       } else if (vehicleInfo) {
         user.vehicleInfo = { ...user.vehicleInfo, ...vehicleInfo };
       }
+      if (normalizedCustomerLocation) {
+        user.customerLocation = normalizedCustomerLocation;
+      }
       await user.save();
       return res.json({
         success: true,
@@ -426,6 +499,9 @@ const updateCustomerProfile = async (req, res, next) => {
       }
     } else if (vehicleInfo) {
       user.vehicleInfo = { ...user.vehicleInfo, ...vehicleInfo };
+    }
+    if (normalizedCustomerLocation) {
+      user.customerLocation = normalizedCustomerLocation;
     }
     persistMemoryStore();
 

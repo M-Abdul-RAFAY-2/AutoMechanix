@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   X,
-  Printer,
   Star,
   CheckCircle2,
   Wrench,
@@ -28,14 +27,6 @@ export function InvoiceModal({ isOpen, onClose, type = 'repair', record }) {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print / PDF</span>
-            </button>
             <button
               type="button"
               onClick={onClose}

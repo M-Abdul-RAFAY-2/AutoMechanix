@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   MapPin,
   Search,
@@ -68,7 +68,9 @@ export default function CustomerPortal({
   customerBookings = [],
   customerRentals = [],
   userLocation,
+  userLocationAddress = '',
   setUserLocation,
+  onUserAddressResolved,
   radiusKm,
   setRadiusKm,
   selectedWorkshopId,
@@ -142,7 +144,15 @@ export default function CustomerPortal({
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [realtimeBanner, setRealtimeBanner] = useState('');
+  const [bannerChatBookingId, setBannerChatBookingId] = useState('');
   const [chatBooking, setChatBooking] = useState(null);
+  const [unreadByBooking, setUnreadByBooking] = useState({});
+
+  const chatBookingIdRef = useRef('');
+  chatBookingIdRef.current = chatBooking?._id ? String(chatBooking._id) : '';
+  const customerBookingsRef = useRef(customerBookings);
+  customerBookingsRef.current = customerBookings;
+  const bannerTimerRef = useRef(null);
 
   useEffect(() => {
     setProfileName(currentUser?.name || '');
@@ -173,10 +183,30 @@ export default function CustomerPortal({
     setTimeout(() => setToastMsg(''), 4000);
   };
 
-  const showRealtimeBanner = (msg) => {
+  const showRealtimeBanner = (msg, chatBId = '') => {
     if (!msg) return;
     setRealtimeBanner(msg);
-    setTimeout(() => setRealtimeBanner(''), 5000);
+    setBannerChatBookingId(chatBId);
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => {
+      setRealtimeBanner('');
+      setBannerChatBookingId('');
+    }, 6000);
+  };
+
+  const openChatForBooking = (bookingObj) => {
+    if (!bookingObj?._id) return;
+    const bKey = String(bookingObj._id);
+    setUnreadByBooking((prev) => {
+      if (!prev[bKey]) return prev;
+      const next = { ...prev };
+      delete next[bKey];
+      return next;
+    });
+    if (bannerChatBookingId === bKey) {
+      setBannerChatBookingId('');
+    }
+    setChatBooking(bookingObj);
   };
 
   // Subscribe to real-time Socket.IO events for the Customer Portal
@@ -225,10 +255,42 @@ export default function CustomerPortal({
       if (onDataChanged) onDataChanged();
     };
 
+    const handleWorkshopCreated = (payload) => {
+      showRealtimeBanner(
+        payload?.message ||
+          `New workshop hub joined: ${payload?.workshopName || 'AutoMechanix Partner'}`
+      );
+      if (onDataChanged) onDataChanged();
+    };
+
+    const handleWorkshopUpdated = (payload) => {
+      if (payload?.message) {
+        showRealtimeBanner(payload.message);
+      }
+      if (onDataChanged) onDataChanged();
+    };
+
+    const handleServiceUpdated = () => {
+      if (onDataChanged) onDataChanged();
+    };
+
     const handleIncomingChat = (msg) => {
       if (!msg || String(msg.senderId) === String(currentUser?._id)) return;
+      if (msg.customerId && currentUser?._id && String(msg.customerId) !== String(currentUser._id)) {
+        return;
+      }
       if (msg.senderRole === 'business_owner') {
-        showRealtimeBanner(`New shop message on ${msg.bookingCode || 'Work Order'}: "${msg.text}"`);
+        const bKey = String(msg.bookingId || '');
+        if (bKey && chatBookingIdRef.current !== bKey) {
+          setUnreadByBooking((prev) => ({
+            ...prev,
+            [bKey]: (prev[bKey] || 0) + 1,
+          }));
+        }
+        showRealtimeBanner(
+          `New shop message on ${msg.bookingCode || 'Work Order'}: "${msg.text}"`,
+          bKey
+        );
       }
     };
 
@@ -236,6 +298,9 @@ export default function CustomerPortal({
     socket.on('booking:created', handleBookingCreated);
     socket.on('rental:updated', handleRentalUpdated);
     socket.on('vehicle:updated', handleVehicleUpdated);
+    socket.on('workshop:created', handleWorkshopCreated);
+    socket.on('workshop:updated', handleWorkshopUpdated);
+    socket.on('service:updated', handleServiceUpdated);
     socket.on('booking:message', handleIncomingChat);
 
     return () => {
@@ -243,9 +308,12 @@ export default function CustomerPortal({
       socket.off('booking:created', handleBookingCreated);
       socket.off('rental:updated', handleRentalUpdated);
       socket.off('vehicle:updated', handleVehicleUpdated);
+      socket.off('workshop:created', handleWorkshopCreated);
+      socket.off('workshop:updated', handleWorkshopUpdated);
+      socket.off('service:updated', handleServiceUpdated);
       socket.off('booking:message', handleIncomingChat);
     };
-  }, [currentUser?._id, onDataChanged]);
+  }, [currentUser?._id, onDataChanged, isSocketConnected]);
 
   // --- ACTIONS ---
   const handleEstimateDecision = async (bookingId, decision) => {
@@ -513,9 +581,36 @@ export default function CustomerPortal({
               <strong>Live Update:</strong> {realtimeBanner}
             </span>
           </div>
-          <button type="button" onClick={() => setRealtimeBanner('')}>
-            <X className="w-4 h-4 text-blue-500" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {bannerChatBookingId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = customerBookingsRef.current.find(
+                    (b) => String(b._id) === bannerChatBookingId
+                  );
+                  if (target) {
+                    setActiveTab('my-bookings');
+                    openChatForBooking(target);
+                  }
+                  setRealtimeBanner('');
+                  setBannerChatBookingId('');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold"
+              >
+                Open Chat
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setRealtimeBanner('');
+                setBannerChatBookingId('');
+              }}
+            >
+              <X className="w-4 h-4 text-blue-500" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -743,7 +838,9 @@ export default function CustomerPortal({
                   setActiveTab('rentals');
                 }}
                 userLocation={userLocation}
+                userAddress={userLocationAddress}
                 onUpdateUserLocation={(coords) => setUserLocation(coords)}
+                onAddressResolved={onUserAddressResolved}
                 radiusKm={radiusKm}
                 onRadiusChange={(r) => setRadiusKm(r)}
               />
@@ -2043,11 +2140,16 @@ export default function CustomerPortal({
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setChatBooking(b)}
-                              className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold inline-flex items-center gap-1"
+                              onClick={() => openChatForBooking(b)}
+                              className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
                               <span>Live Chat</span>
+                              {unreadByBooking[String(b._id)] > 0 && (
+                                <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                                  {unreadByBooking[String(b._id)]}
+                                </span>
+                              )}
                             </button>
                             <button
                               type="button"

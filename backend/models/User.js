@@ -100,6 +100,12 @@ const userSchema = new mongoose.Schema(
       type: [savedVehicleSchema],
       default: [],
     },
+    customerLocation: {
+      address: { type: String, trim: true, default: '' },
+      city: { type: String, trim: true, default: '' },
+      latitude: { type: Number, default: null },
+      longitude: { type: Number, default: null },
+    },
   },
   {
     timestamps: true,

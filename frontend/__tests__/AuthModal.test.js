@@ -85,4 +85,70 @@ describe('AuthModal Component Interactions & Validation', () => {
     ).toBeInTheDocument();
     expect(apiRequest).not.toHaveBeenCalledWith('/auth/register', expect.anything());
   });
+
+  it('submits user-entered non-NYC business coordinates during business owner registration', async () => {
+    const onAuthSuccess = jest.fn();
+    apiRequest.mockImplementation((endpoint) => {
+      if (endpoint === '/auth/demo-accounts') {
+        return Promise.resolve({ accounts: [] });
+      }
+      if (endpoint === '/auth/register') {
+        return Promise.resolve({
+          success: true,
+          token: 'owner-jwt-token',
+          user: {
+            _id: 'owner-999',
+            name: 'Bilal Ahmad',
+            email: 'bilal@lahoremotors.pk',
+            role: 'business_owner',
+          },
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<AuthModal onAuthSuccess={onAuthSuccess} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /business hub portal/i }));
+    fireEvent.click(screen.getByRole('button', { name: /create a business hub account/i }));
+
+    fireEvent.change(screen.getByPlaceholderText('Jordan Taylor'), {
+      target: { value: 'Bilal Ahmad' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('owner@yourhub.com'), {
+      target: { value: 'bilal@lahoremotors.pk' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Min 6 characters'), {
+      target: { value: 'password123' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Re-enter password'), {
+      target: { value: 'password123' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Hub / Workshop Name *'), {
+      target: { value: 'Model Town Motors' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Street Address *'), {
+      target: { value: 'Circular Rd' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('City, State / Country'), {
+      target: { value: 'Lahore, Pakistan' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Latitude (e.g. 31.4805)'), {
+      target: { value: '31.4805' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Longitude (e.g. 74.3239)'), {
+      target: { value: '74.3239' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /create account & continue/i }));
+
+    await waitFor(() => {
+      const registerCall = apiRequest.mock.calls.find(([ep]) => ep === '/auth/register');
+      expect(registerCall).toBeDefined();
+      const body = JSON.parse(registerCall[1].body);
+      expect(body.latitude).toBe(31.4805);
+      expect(body.longitude).toBe(74.3239);
+      expect(onAuthSuccess).toHaveBeenCalled();
+    });
+  });
 });

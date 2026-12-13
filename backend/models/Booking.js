@@ -105,6 +105,24 @@ const bookingSchema = new mongoose.Schema(
       respondedAt: { type: String, default: '' },
     },
     reviewed: { type: Boolean, default: false },
+    messages: [
+      {
+        id: { type: String, required: true },
+        bookingId: { type: String, default: '' },
+        bookingCode: { type: String, default: '' },
+        workshopId: { type: String, default: '' },
+        customerId: { type: String, default: '' },
+        senderId: { type: String, default: '' },
+        senderName: { type: String, default: 'AutoMechanix User' },
+        senderRole: {
+          type: String,
+          enum: ['customer', 'business_owner'],
+          default: 'customer',
+        },
+        text: { type: String, required: true },
+        timestamp: { type: String, required: true },
+      },
+    ],
   },
   {
     timestamps: true,

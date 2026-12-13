@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { X, Send, MessageSquare, Wifi, Wrench, User } from 'lucide-react';
-import { getSocket, joinSocketRoom, leaveSocketRoom } from './socketClient';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { X, Send, MessageSquare, Wifi, Wrench, User, AlertCircle } from 'lucide-react';
+import { connectSocket, getSocket, joinSocketRoom, leaveSocketRoom } from './socketClient';
+import { apiRequest } from './apiClient';
 
 const CUSTOMER_QUICK_REPLIES = [
   'Checking on repair progress — any updates?',
@@ -14,6 +15,25 @@ const OWNER_QUICK_REPLIES = [
   'Work order is finished and ready for pickup!',
 ];
 
+const mergeMessages = (existing = [], incoming = []) => {
+  const next = [...existing];
+  incoming.forEach((msg) => {
+    if (!msg || !msg.id) return;
+    const matchIdx = next.findIndex(
+      (m) =>
+        m.id === msg.id ||
+        (msg.clientTempId &&
+          (m.id === msg.clientTempId || m.clientTempId === msg.clientTempId))
+    );
+    if (matchIdx !== -1) {
+      next[matchIdx] = { ...msg, pending: false };
+    } else {
+      next.push({ ...msg, pending: false });
+    }
+  });
+  return next;
+};
+
 export default function BookingChatDrawer({
   isOpen,
   onClose,
@@ -23,46 +43,132 @@ export default function BookingChatDrawer({
 }) {
   const [messages, setMessages] = useState([]);
   const [draftText, setDraftText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [liveConnected, setLiveConnected] = useState(Boolean(isSocketConnected));
   const messagesEndRef = useRef(null);
 
   const bookingId = booking?._id ? String(booking._id) : '';
   const isOwner = currentUser?.role === 'business_owner';
 
-  useEffect(() => {
-    if (!isOpen || !bookingId) return;
+  const reconcileMessage = useCallback((tempId, serverMsg) => {
+    if (!serverMsg) return;
+    setMessages((prev) => {
+      const idx = prev.findIndex(
+        (m) =>
+          m.id === serverMsg.id ||
+          m.id === tempId ||
+          (tempId && m.clientTempId === tempId)
+      );
+      if (idx !== -1) {
+        const copy = [...prev];
+        copy[idx] = { ...serverMsg, pending: false };
+        return copy;
+      }
+      return [...prev, { ...serverMsg, pending: false }];
+    });
+  }, []);
 
-    const socket = getSocket();
-    if (!socket) return;
+  useEffect(() => {
+    setLiveConnected(Boolean(isSocketConnected));
+  }, [isSocketConnected]);
+
+  useEffect(() => {
+    if (!isOpen || !bookingId) return undefined;
+
+    let active = true;
+    setMessages([]);
+    setSendError('');
+
+    const fetchHistoryFromRest = () =>
+      apiRequest(`/bookings/${bookingId}/messages`)
+        .then((res) => {
+          if (!active) return;
+          if (Array.isArray(res?.messages)) {
+            setMessages((prev) => mergeMessages(prev, res.messages));
+          }
+        })
+        .catch(() => {});
+
+    fetchHistoryFromRest();
+
+    const socket =
+      (typeof connectSocket === 'function'
+        ? connectSocket({
+            userId: currentUser?._id ? String(currentUser._id) : '',
+            workshopId: isOwner && currentUser?._id ? String(currentUser._id) : '',
+          })
+        : null) || (typeof getSocket === 'function' ? getSocket() : null);
+
+    if (!socket) {
+      setLiveConnected(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setLiveConnected(Boolean(socket.connected || isSocketConnected));
 
     const handleHistory = (payload) => {
-      if (String(payload?.bookingId) === bookingId) {
-        setMessages(Array.isArray(payload.messages) ? payload.messages : []);
+      if (String(payload?.bookingId) === bookingId && Array.isArray(payload.messages)) {
+        setMessages((prev) => mergeMessages(prev, payload.messages));
       }
     };
 
     const handleIncomingMessage = (msg) => {
       if (String(msg?.bookingId) !== bookingId) return;
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
-      });
+      setMessages((prev) => mergeMessages(prev, [msg]));
+    };
+
+    const joinPayload = {
+      bookingId,
+      workshopId: booking?.workshop ? String(booking.workshop) : '',
+      userId: currentUser?._id ? String(currentUser._id) : '',
+    };
+
+    const handleConnect = () => {
+      if (!active) return;
+      setLiveConnected(true);
+      socket.emit?.('room:join', joinPayload);
+    };
+
+    const handleDisconnect = () => {
+      if (!active) return;
+      setLiveConnected(false);
     };
 
     socket.on('booking:messages:history', handleHistory);
     socket.on('booking:message', handleIncomingMessage);
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
 
-    joinSocketRoom({
-      bookingId,
-      workshopId: booking?.workshop ? String(booking.workshop) : '',
-      userId: currentUser?._id ? String(currentUser._id) : '',
-    });
+    const cancelPendingJoin = joinSocketRoom(joinPayload);
 
     return () => {
+      active = false;
+      cancelPendingJoin?.();
       socket.off('booking:messages:history', handleHistory);
       socket.off('booking:message', handleIncomingMessage);
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
       leaveSocketRoom({ bookingId });
     };
-  }, [isOpen, bookingId, booking?.workshop, currentUser?._id]);
+  }, [isOpen, bookingId, booking?.workshop, currentUser?._id, isOwner, isSocketConnected]);
+
+  // Fallback sync when WebSocket is disconnected so chat stays functional
+  useEffect(() => {
+    if (!isOpen || !bookingId || liveConnected) return undefined;
+    const intervalId = setInterval(() => {
+      apiRequest(`/bookings/${bookingId}/messages`)
+        .then((res) => {
+          if (Array.isArray(res?.messages)) {
+            setMessages((prev) => mergeMessages(prev, res.messages));
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(intervalId);
+  }, [isOpen, bookingId, liveConnected]);
 
   useEffect(() => {
     if (messagesEndRef.current && typeof messagesEndRef.current.scrollIntoView === 'function') {
@@ -72,27 +178,129 @@ export default function BookingChatDrawer({
 
   if (!isOpen || !booking) return null;
 
-  const sendMessage = (textToSend) => {
+  const sendMessage = async (textToSend) => {
     const cleanText = String(textToSend || '').trim();
-    if (!cleanText) return;
+    if (!cleanText || sending) return;
 
-    const socket = getSocket();
-    if (!socket) return;
+    const senderName = isOwner
+      ? booking.workshopName || currentUser?.name || 'Workshop Hub'
+      : currentUser?.name || booking.customerName || 'Customer';
+    const senderRole = isOwner ? 'business_owner' : 'customer';
+    const clientTempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    socket.emit('booking:message', {
+    const optimisticMsg = {
+      id: clientTempId,
+      clientTempId,
       bookingId,
-      bookingCode: booking.bookingCode,
+      bookingCode: booking.bookingCode || '',
       workshopId: booking.workshop ? String(booking.workshop) : '',
       customerId: booking.customer ? String(booking.customer) : '',
       senderId: currentUser?._id ? String(currentUser._id) : '',
-      senderName: isOwner
-        ? booking.workshopName || currentUser?.name || 'Workshop Hub'
-        : currentUser?.name || booking.customerName || 'Customer',
-      senderRole: isOwner ? 'business_owner' : 'customer',
+      senderName,
+      senderRole,
       text: cleanText,
-    });
+      timestamp: new Date().toISOString(),
+      pending: true,
+    };
 
+    setSendError('');
+    setMessages((prev) => [...prev, optimisticMsg]);
     setDraftText('');
+
+    const sendViaRest = async () => {
+      const res = await apiRequest(`/bookings/${bookingId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          text: cleanText,
+          senderName,
+          clientTempId,
+        }),
+      });
+      if (res?.message) {
+        reconcileMessage(clientTempId, res.message);
+      }
+      return res;
+    };
+
+    const socket =
+      (typeof getSocket === 'function' ? getSocket() : null) ||
+      (typeof connectSocket === 'function'
+        ? connectSocket({
+            userId: currentUser?._id ? String(currentUser._id) : '',
+            workshopId: isOwner && currentUser?._id ? String(currentUser._id) : '',
+          })
+        : null);
+
+    if (socket && socket.connected) {
+      setSending(true);
+      let settled = false;
+      let ackTimer = null;
+
+      const fallbackToRest = () => {
+        if (settled) return;
+        settled = true;
+        sendViaRest()
+          .catch((err) => {
+            setMessages((prev) => prev.filter((m) => m.id !== clientTempId));
+            setDraftText(cleanText);
+            setSendError(err?.message || 'Unable to send message. Please try again.');
+          })
+          .finally(() => setSending(false));
+      };
+
+      ackTimer = setTimeout(fallbackToRest, 2500);
+
+      try {
+        socket.emit(
+          'booking:message',
+          {
+            bookingId,
+            bookingCode: booking.bookingCode,
+            workshopId: booking.workshop ? String(booking.workshop) : '',
+            customerId: booking.customer ? String(booking.customer) : '',
+            senderId: currentUser?._id ? String(currentUser._id) : '',
+            senderName,
+            senderRole,
+            text: cleanText,
+            clientTempId,
+          },
+          (ack) => {
+            clearTimeout(ackTimer);
+            if (settled) return;
+            settled = true;
+            if (ack?.ok && ack.message) {
+              reconcileMessage(clientTempId, ack.message);
+              setSending(false);
+            } else {
+              sendViaRest()
+                .catch((err) => {
+                  setMessages((prev) => prev.filter((m) => m.id !== clientTempId));
+                  setDraftText(cleanText);
+                  setSendError(
+                    ack?.message || err?.message || 'Unable to send message. Please try again.'
+                  );
+                })
+                .finally(() => setSending(false));
+            }
+          }
+        );
+      } catch {
+        clearTimeout(ackTimer);
+        fallbackToRest();
+      }
+      return;
+    }
+
+    setSending(true);
+    try {
+      await sendViaRest();
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== clientTempId));
+      setDraftText(cleanText);
+      setSendError(err?.message || 'Unable to send message. Please try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleSubmit = (e) => {
@@ -125,13 +333,13 @@ export default function BookingChatDrawer({
           <div className="flex items-center gap-2 shrink-0">
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                isSocketConnected
+                liveConnected
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                  : 'bg-slate-800 text-slate-400 border border-slate-700'
+                  : 'bg-amber-500/20 text-amber-200 border border-amber-500/30'
               }`}
             >
               <Wifi className="w-3 h-3" />
-              <span>{isSocketConnected ? 'Live' : 'Offline'}</span>
+              <span>{liveConnected ? 'Live' : 'Syncing'}</span>
             </span>
             <button
               type="button"
@@ -169,13 +377,15 @@ export default function BookingChatDrawer({
               </p>
               <p className="text-[11px] text-slate-500 leading-relaxed">
                 Send a live update between the Customer Portal and Business Hub Portal.
-                Messages appear instantaneously across connected tabs.
+                Messages are delivered in real time and saved to this work order.
               </p>
             </div>
           ) : (
             messages.map((msg) => {
               const isSelf =
-                String(msg.senderId) === String(currentUser?._id) ||
+                (Boolean(msg.senderId) &&
+                  Boolean(currentUser?._id) &&
+                  String(msg.senderId) === String(currentUser._id)) ||
                 msg.senderRole === currentUser?.role;
               return (
                 <div
@@ -191,10 +401,12 @@ export default function BookingChatDrawer({
                     <span className="font-semibold text-slate-700">{msg.senderName}</span>
                     <span>•</span>
                     <span>
-                      {new Date(msg.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {msg.pending
+                        ? 'Sending...'
+                        : new Date(msg.timestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
                     </span>
                   </div>
                   <div
@@ -202,7 +414,7 @@ export default function BookingChatDrawer({
                       isSelf
                         ? 'bg-blue-600 text-white rounded-br-sm'
                         : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
-                    }`}
+                    } ${msg.pending ? 'opacity-80' : ''}`}
                   >
                     {msg.text}
                   </div>
@@ -227,6 +439,14 @@ export default function BookingChatDrawer({
           ))}
         </div>
 
+        {/* Send Error Banner */}
+        {sendError && (
+          <div className="px-4 py-2 bg-rose-50 border-t border-rose-200 text-rose-700 text-[11px] flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{sendError}</span>
+          </div>
+        )}
+
         {/* Input Form */}
         <form
           onSubmit={handleSubmit}
@@ -241,11 +461,11 @@ export default function BookingChatDrawer({
           />
           <button
             type="submit"
-            disabled={!draftText.trim()}
+            disabled={!draftText.trim() || sending}
             className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Send</span>
+            <span>{sending ? 'Sending' : 'Send'}</span>
           </button>
         </form>
       </div>

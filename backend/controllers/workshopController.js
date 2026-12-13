@@ -13,6 +13,19 @@ const {
 } = require('../config/db');
 
 const { sanitizeUser } = require('../middleware/authMiddleware');
+const { emitRealtimeEvent } = require('../config/socket');
+
+const parseOptionalCoordinate = (raw, min, max) => {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { provided: false, valid: true, value: null };
+  }
+  const num = Number(raw);
+  return {
+    provided: true,
+    valid: Number.isFinite(num) && num >= min && num <= max,
+    value: num,
+  };
+};
 
 const STANDARD_TIME_SLOTS = [
   '08:30 AM',
@@ -340,6 +353,15 @@ const updateWorkshopProfile = async (req, res, next) => {
       });
     }
 
+    const latCheck = parseOptionalCoordinate(latitude, -90, 90);
+    const lngCheck = parseOptionalCoordinate(longitude, -180, 180);
+    if (!latCheck.valid || !lngCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Latitude must be between -90 and 90, and longitude between -180 and 180.',
+      });
+    }
+
     const { isMongoConnected } = getDbStatus();
 
     const applyUpdates = (user) => {
@@ -354,14 +376,8 @@ const updateWorkshopProfile = async (req, res, next) => {
           ? currentProfile.location.coordinates
           : [-73.9851, 40.7589];
 
-      const nextLat =
-        latitude !== undefined && latitude !== '' && Number.isFinite(Number(latitude))
-          ? Number(latitude)
-          : Number(currentCoords[1]);
-      const nextLng =
-        longitude !== undefined && longitude !== '' && Number.isFinite(Number(longitude))
-          ? Number(longitude)
-          : Number(currentCoords[0]);
+      const nextLat = latCheck.provided ? latCheck.value : Number(currentCoords[1]);
+      const nextLng = lngCheck.provided ? lngCheck.value : Number(currentCoords[0]);
 
       user.workshopProfile = {
         ...currentProfile,
@@ -406,10 +422,27 @@ const updateWorkshopProfile = async (req, res, next) => {
         ]);
       }
 
+      const sanitized = sanitizeUser(user);
+      const updatedCoords = sanitized.workshopProfile?.location?.coordinates || [];
+      emitRealtimeEvent(
+        'workshop:updated',
+        {
+          workshopId: String(targetId),
+          workshopName: sanitized.workshopProfile?.workshopName || sanitized.name,
+          address: sanitized.workshopProfile?.address || '',
+          city: sanitized.workshopProfile?.city || '',
+          latitude: Number(updatedCoords[1]),
+          longitude: Number(updatedCoords[0]),
+          user: sanitized,
+          message: `Hub updated: ${sanitized.workshopProfile?.workshopName || sanitized.name}`,
+        },
+        { workshopId: String(targetId) }
+      );
+
       return res.json({
         success: true,
         message: 'Workshop & Fleet Hub profile updated.',
-        user: sanitizeUser(user),
+        user: sanitized,
       });
     }
 
@@ -434,10 +467,27 @@ const updateWorkshopProfile = async (req, res, next) => {
     }
     persistMemoryStore();
 
+    const sanitizedMem = sanitizeUser(memoryStore.users[idx]);
+    const memCoords = sanitizedMem.workshopProfile?.location?.coordinates || [];
+    emitRealtimeEvent(
+      'workshop:updated',
+      {
+        workshopId: String(targetId),
+        workshopName: sanitizedMem.workshopProfile?.workshopName || sanitizedMem.name,
+        address: sanitizedMem.workshopProfile?.address || '',
+        city: sanitizedMem.workshopProfile?.city || '',
+        latitude: Number(memCoords[1]),
+        longitude: Number(memCoords[0]),
+        user: sanitizedMem,
+        message: `Hub updated: ${sanitizedMem.workshopProfile?.workshopName || sanitizedMem.name}`,
+      },
+      { workshopId: String(targetId) }
+    );
+
     return res.json({
       success: true,
       message: 'Workshop & Fleet Hub profile updated.',
-      user: sanitizeUser(memoryStore.users[idx]),
+      user: sanitizedMem,
     });
   } catch (error) {
     return next(error);

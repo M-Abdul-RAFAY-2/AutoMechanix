@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const ServiceItem = require('../models/ServiceItem');
 const User = require('../models/User');
 const { getDbStatus, memoryStore, persistMemoryStore } = require('../config/db');
+const { emitRealtimeEvent } = require('../config/socket');
 
 // GET /api/services
 const getServiceItems = async (req, res, next) => {
@@ -202,6 +203,11 @@ const createServiceItem = async (req, res, next) => {
 
     if (isMongoConnected) {
       const created = await ServiceItem.create(payload);
+      emitRealtimeEvent(
+        'service:updated',
+        { action: 'created', workshopId: String(payload.workshop), item: created },
+        { workshopId: String(payload.workshop) }
+      );
       return res.status(201).json({
         success: true,
         message: `${
@@ -218,6 +224,11 @@ const createServiceItem = async (req, res, next) => {
     };
     memoryStore.serviceItems.unshift(memItem);
     persistMemoryStore();
+    emitRealtimeEvent(
+      'service:updated',
+      { action: 'created', workshopId: String(payload.workshop), item: memItem },
+      { workshopId: String(payload.workshop) }
+    );
 
     return res.status(201).json({
       success: true,
@@ -270,6 +281,11 @@ const updateServiceItem = async (req, res, next) => {
           message: 'Catalog item not found.',
         });
       }
+      emitRealtimeEvent(
+        'service:updated',
+        { action: 'updated', workshopId: String(updated.workshop), item: updated },
+        { workshopId: String(updated.workshop) }
+      );
       return res.json({
         success: true,
         message: 'Catalog item updated.',
@@ -291,6 +307,15 @@ const updateServiceItem = async (req, res, next) => {
       _id: String(id),
     };
     persistMemoryStore();
+    emitRealtimeEvent(
+      'service:updated',
+      {
+        action: 'updated',
+        workshopId: String(memoryStore.serviceItems[idx].workshop),
+        item: memoryStore.serviceItems[idx],
+      },
+      { workshopId: String(memoryStore.serviceItems[idx].workshop) }
+    );
 
     return res.json({
       success: true,
@@ -321,6 +346,11 @@ const adjustStock = async (req, res, next) => {
       item.stockQuantity = nextQty;
       item.inStock = nextQty > 0;
       await item.save();
+      emitRealtimeEvent(
+        'service:updated',
+        { action: 'stock', workshopId: String(item.workshop), item },
+        { workshopId: String(item.workshop) }
+      );
       return res.json({
         success: true,
         message: `Stock updated to ${nextQty} units.`,
@@ -340,6 +370,11 @@ const adjustStock = async (req, res, next) => {
     item.stockQuantity = nextQty;
     item.inStock = nextQty > 0;
     persistMemoryStore();
+    emitRealtimeEvent(
+      'service:updated',
+      { action: 'stock', workshopId: String(item.workshop), item },
+      { workshopId: String(item.workshop) }
+    );
 
     return res.json({
       success: true,
@@ -365,6 +400,11 @@ const deleteServiceItem = async (req, res, next) => {
           message: 'Catalog item not found.',
         });
       }
+      emitRealtimeEvent(
+        'service:updated',
+        { action: 'deleted', workshopId: String(deleted.workshop), deletedId: id },
+        { workshopId: String(deleted.workshop) }
+      );
       return res.json({
         success: true,
         message: 'Catalog item deleted.',
@@ -380,8 +420,14 @@ const deleteServiceItem = async (req, res, next) => {
       });
     }
 
+    const deletedItem = memoryStore.serviceItems[idx];
     memoryStore.serviceItems.splice(idx, 1);
     persistMemoryStore();
+    emitRealtimeEvent(
+      'service:updated',
+      { action: 'deleted', workshopId: String(deletedItem.workshop), deletedId: id },
+      { workshopId: String(deletedItem.workshop) }
+    );
     return res.json({
       success: true,
       message: 'Catalog item deleted.',

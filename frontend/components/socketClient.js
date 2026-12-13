@@ -23,11 +23,12 @@ export const connectSocket = ({ userId, workshopId } = {}) => {
 
   if (!socketInstance) {
     socketInstance = io(getSocketUrl(), {
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       autoConnect: true,
       reconnection: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
       auth: {
         userId: userId || '',
         workshopId: workshopId || '',
@@ -50,10 +51,28 @@ export const connectSocket = ({ userId, workshopId } = {}) => {
 
 export const getSocket = () => socketInstance;
 
-export const joinSocketRoom = (roomPayload = {}) => {
-  if (socketInstance && socketInstance.connected) {
-    socketInstance.emit('room:join', roomPayload);
+export const joinSocketRoom = (roomPayload = {}, ackCallback) => {
+  if (!socketInstance) return () => {};
+  const emitJoin = () => {
+    if (typeof ackCallback === 'function') {
+      socketInstance.emit('room:join', roomPayload, ackCallback);
+    } else {
+      socketInstance.emit('room:join', roomPayload);
+    }
+  };
+
+  if (socketInstance.connected) {
+    emitJoin();
+    return () => {};
   }
+
+  const onConnect = () => {
+    emitJoin();
+  };
+  socketInstance.once('connect', onConnect);
+  return () => {
+    socketInstance?.off?.('connect', onConnect);
+  };
 };
 
 export const leaveSocketRoom = (roomPayload = {}) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthModal from '@/components/AuthModal';
 import CustomerPortal from '@/components/CustomerPortal';
@@ -8,6 +8,11 @@ import RentalBookingModal from '@/components/RentalBookingModal';
 import { InvoiceModal, ReviewModal } from '@/components/InvoiceReviewModal';
 import { apiRequest } from '@/components/apiClient';
 import { connectSocket, disconnectSocket } from '@/components/socketClient';
+import {
+  detectCurrentLocation,
+  isValidCoordinates,
+  reverseGeocodeCoords,
+} from '@/components/locationUtils';
 
 const CUSTOMER_TAB_META = {
   discover: {
@@ -77,11 +82,17 @@ export default function HomePage() {
   const [ownerAlerts, setOwnerAlerts] = useState([]);
 
   // Spatial & Cross-tab filters
-  const [userLocation, setUserLocation] = useState({ lat: 40.742, lng: -73.988 });
+  const [userLocation, setUserLocation] = useState(null);
+  const [userLocationAddress, setUserLocationAddress] = useState('');
   const [radiusKm, setRadiusKm] = useState(0);
   const [selectedWorkshopId, setSelectedWorkshopId] = useState('');
   const [catalogWorkshopFilter, setCatalogWorkshopFilter] = useState('all');
   const [rentalWorkshopFilter, setRentalWorkshopFilter] = useState('all');
+
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
+  const userLocationAddressRef = useRef(userLocationAddress);
+  userLocationAddressRef.current = userLocationAddress;
 
   // Global search jump hint
   const [externalSearchHint, setExternalSearchHint] = useState(null);
@@ -145,50 +156,19 @@ export default function HomePage() {
       .finally(() => setAuthChecked(true));
   }, []);
 
-  // Connect Socket.IO whenever an authenticated user is active
-  useEffect(() => {
-    if (!currentUser) {
-      disconnectSocket();
-      setIsSocketConnected(false);
-      return;
-    }
-
-    const socket = connectSocket({
-      userId: currentUser._id,
-      workshopId: currentUser.role === 'business_owner' ? currentUser._id : '',
-    });
-
-    if (!socket) return;
-
-    const handleConnect = () => {
-      setIsSocketConnected(true);
-      socket.emit('room:join', {
-        userId: currentUser._id,
-        workshopId: currentUser.role === 'business_owner' ? currentUser._id : '',
-      });
-    };
-    const handleDisconnect = () => setIsSocketConnected(false);
-
-    setIsSocketConnected(Boolean(socket.connected));
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
-
-    return () => {
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
-    };
-  }, [currentUser]);
-
   const loadMarketplaceData = useCallback(async () => {
     if (!currentUser) return;
     try {
       const isOwnerRole = currentUser.role === 'business_owner';
+      const hasValidLoc = isValidCoordinates(userLocation?.lat, userLocation?.lng);
+      const workshopsEndpoint = hasValidLoc
+        ? `/workshops?lat=${encodeURIComponent(userLocation.lat)}&lng=${encodeURIComponent(
+            userLocation.lng
+          )}${radiusKm > 0 ? `&radiusKm=${radiusKm}` : ''}`
+        : '/workshops';
+
       const promises = [
-        apiRequest(
-          `/workshops?lat=${userLocation.lat}&lng=${userLocation.lng}${
-            radiusKm > 0 ? `&radiusKm=${radiusKm}` : ''
-          }`
-        ),
+        apiRequest(workshopsEndpoint),
         apiRequest('/vehicles'),
         apiRequest('/services'),
         apiRequest(
@@ -230,7 +210,223 @@ export default function HomePage() {
     } catch (err) {
       console.error('Failed to load workspace data:', err);
     }
-  }, [currentUser, userLocation.lat, userLocation.lng, radiusKm]);
+  }, [currentUser, userLocation?.lat, userLocation?.lng, radiusKm]);
+
+  const loadMarketplaceDataRef = useRef(loadMarketplaceData);
+  loadMarketplaceDataRef.current = loadMarketplaceData;
+
+  // Connect Socket.IO whenever an authenticated user is active
+  useEffect(() => {
+    if (!currentUser) {
+      disconnectSocket();
+      setIsSocketConnected(false);
+      return;
+    }
+
+    const socket = connectSocket({
+      userId: currentUser._id,
+      workshopId: currentUser.role === 'business_owner' ? currentUser._id : '',
+    });
+
+    if (!socket) return;
+
+    const handleConnect = () => {
+      setIsSocketConnected(true);
+      socket.emit('room:join', {
+        userId: currentUser._id,
+        workshopId: currentUser.role === 'business_owner' ? currentUser._id : '',
+      });
+    };
+    const handleDisconnect = () => setIsSocketConnected(false);
+    const handleLiveCatalogSync = () => {
+      loadMarketplaceDataRef.current?.();
+    };
+
+    setIsSocketConnected(Boolean(socket.connected));
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('workshop:created', handleLiveCatalogSync);
+    socket.on('workshop:updated', handleLiveCatalogSync);
+    socket.on('service:updated', handleLiveCatalogSync);
+
+    return () => {
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('workshop:created', handleLiveCatalogSync);
+      socket.off('workshop:updated', handleLiveCatalogSync);
+      socket.off('service:updated', handleLiveCatalogSync);
+    };
+  }, [currentUser?._id, currentUser?.role]);
+
+  // Resilient fallback sync on tab focus or when WebSocket is disconnected
+  useEffect(() => {
+    if (!currentUser) return undefined;
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        loadMarketplaceDataRef.current?.();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    let intervalId = null;
+    if (!isSocketConnected) {
+      intervalId = setInterval(() => {
+        loadMarketplaceDataRef.current?.();
+      }, 15000);
+    }
+
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [currentUser?._id, isSocketConnected]);
+
+  // Detect real customer location on sign-in / sign-up (never default to New York)
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'business_owner') return undefined;
+
+    let cancelled = false;
+    const userIdStr = String(currentUser._id || '');
+
+    const persistLocalCoords = (coords, addressStr = '') => {
+      if (typeof window === 'undefined' || !isValidCoordinates(coords?.lat, coords?.lng)) {
+        return;
+      }
+      window.localStorage.setItem(
+        'automechanix_user_location',
+        JSON.stringify({
+          userId: userIdStr,
+          lat: Number(coords.lat),
+          lng: Number(coords.lng),
+          address: addressStr,
+        })
+      );
+    };
+
+    const hydrateLocation = async () => {
+      const savedLoc = currentUser.customerLocation;
+      if (isValidCoordinates(savedLoc?.latitude, savedLoc?.longitude)) {
+        const coords = {
+          lat: Number(savedLoc.latitude),
+          lng: Number(savedLoc.longitude),
+        };
+        const initialAddr = savedLoc.address || savedLoc.city || '';
+        if (!cancelled) {
+          setUserLocation(coords);
+          setUserLocationAddress(initialAddr);
+          persistLocalCoords(coords, initialAddr);
+        }
+        if (!initialAddr) {
+          const resolved = await reverseGeocodeCoords(coords.lat, coords.lng);
+          if (!cancelled && resolved?.formattedAddress) {
+            setUserLocationAddress(resolved.formattedAddress);
+            persistLocalCoords(coords, resolved.formattedAddress);
+          }
+        }
+        return;
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          const rawStored = window.localStorage.getItem('automechanix_user_location');
+          if (rawStored) {
+            const parsed = JSON.parse(rawStored);
+            const matchesUser = !parsed.userId || String(parsed.userId) === userIdStr;
+            if (matchesUser && isValidCoordinates(parsed.lat, parsed.lng)) {
+              const coords = { lat: Number(parsed.lat), lng: Number(parsed.lng) };
+              const storedAddr = parsed.address || '';
+              if (!cancelled) {
+                setUserLocation(coords);
+                setUserLocationAddress(storedAddr);
+              }
+              if (!storedAddr) {
+                const resolved = await reverseGeocodeCoords(coords.lat, coords.lng);
+                if (!cancelled && resolved?.formattedAddress) {
+                  setUserLocationAddress(resolved.formattedAddress);
+                  persistLocalCoords(coords, resolved.formattedAddress);
+                }
+              }
+              return;
+            }
+          }
+        } catch {
+          // Ignore invalid localStorage payload
+        }
+      }
+
+      try {
+        const detected = await detectCurrentLocation();
+        if (!cancelled && isValidCoordinates(detected.lat, detected.lng)) {
+          const coords = { lat: detected.lat, lng: detected.lng };
+          const addr = detected.address || detected.city || '';
+          setUserLocation(coords);
+          setUserLocationAddress(addr);
+          persistLocalCoords(coords, addr);
+        }
+      } catch {
+        // Leave userLocation unset rather than forcing New York
+      }
+    };
+
+    hydrateLocation();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?._id, currentUser?.role]);
+
+  const handleUpdateUserLocation = useCallback(
+    (coords) => {
+      if (!isValidCoordinates(coords?.lat, coords?.lng)) return;
+      const nextCoords = { lat: Number(coords.lat), lng: Number(coords.lng) };
+      setUserLocation(nextCoords);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          'automechanix_user_location',
+          JSON.stringify({
+            userId: currentUser?._id ? String(currentUser._id) : '',
+            lat: nextCoords.lat,
+            lng: nextCoords.lng,
+            address: userLocationAddressRef.current || '',
+          })
+        );
+      }
+    },
+    [currentUser?._id]
+  );
+
+  const handleUserAddressResolved = useCallback(
+    (resolved) => {
+      const formatted =
+        resolved?.address ||
+        resolved?.formattedAddress ||
+        resolved?.cityLine ||
+        resolved?.city ||
+        '';
+      if (!formatted) return;
+      setUserLocationAddress(formatted);
+      const loc =
+        isValidCoordinates(resolved?.lat, resolved?.lng)
+          ? { lat: Number(resolved.lat), lng: Number(resolved.lng) }
+          : userLocationRef.current;
+      if (typeof window !== 'undefined' && isValidCoordinates(loc?.lat, loc?.lng)) {
+        window.localStorage.setItem(
+          'automechanix_user_location',
+          JSON.stringify({
+            userId: currentUser?._id ? String(currentUser._id) : '',
+            lat: Number(loc.lat),
+            lng: Number(loc.lng),
+            address: formatted,
+          })
+        );
+      }
+    },
+    [currentUser?._id]
+  );
 
   useEffect(() => {
     loadMarketplaceData();
@@ -240,6 +436,8 @@ export default function HomePage() {
     setExternalSearchHint(null);
     setCatalogWorkshopFilter('all');
     setRentalWorkshopFilter('all');
+    setUserLocation(null);
+    setUserLocationAddress('');
     setCurrentUser(user);
     setCustomerTab('discover');
     setOwnerTab('overview');
@@ -259,6 +457,8 @@ export default function HomePage() {
     setExternalSearchHint(null);
     setCatalogWorkshopFilter('all');
     setRentalWorkshopFilter('all');
+    setUserLocation(null);
+    setUserLocationAddress('');
     setCurrentUser(null);
     setOwnerAlerts([]);
   };
@@ -455,6 +655,32 @@ export default function HomePage() {
     return list;
   }, [currentUser, isOwner, ownerAlerts, customerBookings, customerRentals]);
 
+  const ownerWorkshop = useMemo(() => {
+    if (!currentUser) return null;
+    return (
+      workshops.find((w) => String(w._id) === String(currentUser._id)) || {
+        _id: currentUser._id,
+        ownerName: currentUser.name,
+        phone: currentUser.phone,
+        workshopName:
+          currentUser.workshopProfile?.workshopName || `${currentUser.name}'s Hub`,
+        specialty:
+          currentUser.workshopProfile?.specialty || 'General Repair & Vehicle Rentals',
+        address: currentUser.workshopProfile?.address || '',
+        city: currentUser.workshopProfile?.city || 'New York, NY',
+        openHours: currentUser.workshopProfile?.openHours || '08:00 AM - 06:00 PM',
+        bayCount: currentUser.workshopProfile?.bayCount || 4,
+        description: currentUser.workshopProfile?.description || '',
+        image: currentUser.workshopProfile?.image || '/images/workshop-apex.jpg',
+        offersRentals: currentUser.workshopProfile?.offersRentals !== false,
+        offersRepairs: currentUser.workshopProfile?.offersRepairs !== false,
+        amenities: currentUser.workshopProfile?.amenities || [],
+        latitude: currentUser.workshopProfile?.location?.coordinates?.[1] ?? 40.7589,
+        longitude: currentUser.workshopProfile?.location?.coordinates?.[0] ?? -73.9934,
+      }
+    );
+  }, [currentUser, workshops]);
+
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center text-xs font-medium text-slate-500">
@@ -466,29 +692,6 @@ export default function HomePage() {
   if (!currentUser) {
     return <AuthModal onAuthSuccess={handleAuthSuccess} />;
   }
-
-  const ownerWorkshop = workshops.find(
-    (w) => String(w._id) === String(currentUser._id)
-  ) || {
-    _id: currentUser._id,
-    ownerName: currentUser.name,
-    phone: currentUser.phone,
-    workshopName:
-      currentUser.workshopProfile?.workshopName || `${currentUser.name}'s Hub`,
-    specialty:
-      currentUser.workshopProfile?.specialty || 'General Repair & Vehicle Rentals',
-    address: currentUser.workshopProfile?.address || '',
-    city: currentUser.workshopProfile?.city || 'New York, NY',
-    openHours: currentUser.workshopProfile?.openHours || '08:00 AM - 06:00 PM',
-    bayCount: currentUser.workshopProfile?.bayCount || 4,
-    description: currentUser.workshopProfile?.description || '',
-    image: currentUser.workshopProfile?.image || '/images/workshop-apex.jpg',
-    offersRentals: currentUser.workshopProfile?.offersRentals !== false,
-    offersRepairs: currentUser.workshopProfile?.offersRepairs !== false,
-    amenities: currentUser.workshopProfile?.amenities || [],
-    latitude: currentUser.workshopProfile?.location?.coordinates?.[1] ?? 40.7589,
-    longitude: currentUser.workshopProfile?.location?.coordinates?.[0] ?? -73.9934,
-  };
 
   const ownerCatalogItems = allCatalogItems.filter(
     (i) => String(i.workshop) === String(currentUser._id)
@@ -602,7 +805,9 @@ export default function HomePage() {
               customerBookings={customerBookings}
               customerRentals={customerRentals}
               userLocation={userLocation}
-              setUserLocation={setUserLocation}
+              userLocationAddress={userLocationAddress}
+              setUserLocation={handleUpdateUserLocation}
+              onUserAddressResolved={handleUserAddressResolved}
               radiusKm={radiusKm}
               setRadiusKm={setRadiusKm}
               selectedWorkshopId={selectedWorkshopId}

@@ -7,6 +7,8 @@ const {
   createBooking,
   updateBookingStatus,
   respondToEstimate,
+  getBookingMessages,
+  postBookingMessage,
 } = require('../controllers/bookingController');
 
 router.get('/', getBookings);
@@ -19,6 +21,18 @@ router.patch(
   updateBookingStatus
 );
 router.patch('/:id/estimate-response', protect, authorizeRoles('customer'), respondToEstimate);
+router.get(
+  '/:id/messages',
+  protect,
+  authorizeRoles('customer', 'business_owner'),
+  getBookingMessages
+);
+router.post(
+  '/:id/messages',
+  protect,
+  authorizeRoles('customer', 'business_owner'),
+  postBookingMessage
+);
 router.put(
   '/:id',
   protect,

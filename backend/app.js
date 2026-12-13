@@ -14,6 +14,7 @@ const vehicleRoutes = require('./routes/vehicleRoutes');
 const rentalRoutes = require('./routes/rentalRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
+const locationRoutes = require('./routes/locationRoutes');
 
 const app = express();
 
@@ -75,6 +76,7 @@ const mountRoutes = () => {
   app.use('/api/rentals', rentalRoutes);
   app.use('/api/reviews', reviewRoutes);
   app.use('/api/analytics', analyticsRoutes);
+  app.use('/api/location', locationRoutes);
 
   // Root overview endpoint
   app.get('/', (req, res) => {
@@ -92,6 +94,7 @@ const mountRoutes = () => {
         rentals: '/api/rentals',
         reviews: '/api/reviews',
         analytics: '/api/analytics/owner/:workshopId',
+        location: '/api/location',
       },
     });
   });

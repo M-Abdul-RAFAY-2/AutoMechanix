@@ -10,7 +10,12 @@ const {
   persistMemoryStore,
   getDateOffset,
 } = require('../config/db');
-const { emitRealtimeEvent } = require('../config/socket');
+const {
+  emitRealtimeEvent,
+  loadBookingMessages,
+  persistBookingMessage,
+  broadcastBookingMessage,
+} = require('../config/socket');
 
 const STANDARD_TIME_SLOTS = [
   '08:30 AM',
@@ -810,10 +815,117 @@ const respondToEstimate = async (req, res, next) => {
   }
 };
 
+// GET /api/bookings/:id/messages
+const getBookingMessages = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { isMongoConnected } = getDbStatus();
+
+    const booking = isMongoConnected
+      ? mongoose.Types.ObjectId.isValid(id)
+        ? await Booking.findById(id).lean()
+        : null
+      : (memoryStore.bookings || []).find((b) => String(b._id) === String(id));
+
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found.' });
+    }
+
+    const requesterId = String(req.user?.id || '');
+    const isParticipant =
+      requesterId === String(booking.customer) || requesterId === String(booking.workshop);
+    if (!isParticipant) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. Only booking participants can view chat messages.',
+      });
+    }
+
+    const messages = await loadBookingMessages(String(booking._id));
+    return res.json({
+      success: true,
+      bookingId: String(booking._id),
+      messages,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// POST /api/bookings/:id/messages
+const postBookingMessage = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!rawText) {
+      return res.status(400).json({
+        success: false,
+        message: 'Message text is required.',
+      });
+    }
+
+    const { isMongoConnected } = getDbStatus();
+    const booking = isMongoConnected
+      ? mongoose.Types.ObjectId.isValid(id)
+        ? await Booking.findById(id).lean()
+        : null
+      : (memoryStore.bookings || []).find((b) => String(b._id) === String(id));
+
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found.' });
+    }
+
+    const requesterId = String(req.user?.id || '');
+    const isParticipant =
+      requesterId === String(booking.customer) || requesterId === String(booking.workshop);
+    if (!isParticipant) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. Only booking participants can send chat messages.',
+      });
+    }
+
+    const senderRole = req.user?.role === 'business_owner' ? 'business_owner' : 'customer';
+    const fallbackSenderName =
+      senderRole === 'business_owner'
+        ? booking.workshopName || 'Workshop Hub'
+        : booking.customerName || 'Customer';
+
+    const messageObj = {
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      bookingId: String(booking._id),
+      bookingCode: booking.bookingCode || '',
+      workshopId: String(booking.workshop),
+      customerId: String(booking.customer),
+      senderId: requesterId,
+      senderName:
+        typeof req.body?.senderName === 'string' && req.body.senderName.trim()
+          ? req.body.senderName.trim()
+          : fallbackSenderName,
+      senderRole,
+      text: rawText,
+      timestamp: new Date().toISOString(),
+      ...(req.body?.clientTempId ? { clientTempId: String(req.body.clientTempId) } : {}),
+    };
+
+    await persistBookingMessage(String(booking._id), messageObj);
+    broadcastBookingMessage(messageObj);
+
+    return res.status(201).json({
+      success: true,
+      message: messageObj,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 module.exports = {
   getBookings,
   getWorkshopAvailability,
   createBooking,
   updateBookingStatus,
   respondToEstimate,
+  getBookingMessages,
+  postBookingMessage,
 };
