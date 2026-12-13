@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 /**
  * Unified AutoMechanix Brand Logo System
@@ -7,6 +7,11 @@ import React from 'react';
  * shares one unmistakable automotive brand identity.
  */
 export function BrandMark({ size = 'md', className = '' }) {
+  const uid = useId().replace(/:/g, '');
+  const hexOuterId = `amxHexOuter-${uid}`;
+  const hexInnerId = `amxHexInner-${uid}`;
+  const steelId = `amxSteel-${uid}`;
+
   const dims = {
     xs: 'w-7 h-7',
     sm: 'w-8 h-8',
@@ -27,7 +32,7 @@ export function BrandMark({ size = 'md', className = '' }) {
       >
         <defs>
           <linearGradient
-            id="amxHexOuter"
+            id={hexOuterId}
             x1="10"
             y1="4"
             x2="54"
@@ -39,7 +44,7 @@ export function BrandMark({ size = 'md', className = '' }) {
             <stop offset="100%" stopColor="#1E3A8A" />
           </linearGradient>
           <linearGradient
-            id="amxHexInner"
+            id={hexInnerId}
             x1="14"
             y1="8"
             x2="50"
@@ -50,7 +55,7 @@ export function BrandMark({ size = 'md', className = '' }) {
             <stop offset="100%" stopColor="#090D16" />
           </linearGradient>
           <linearGradient
-            id="amxSteel"
+            id={steelId}
             x1="20"
             y1="16"
             x2="44"
@@ -66,22 +71,22 @@ export function BrandMark({ size = 'md', className = '' }) {
         {/* Hexagonal Shield Outer Bevel */}
         <path
           d="M32 3L57 17.4V46.6L32 61L7 46.6V17.4L32 3Z"
-          fill="url(#amxHexOuter)"
+          fill={`url(#${hexOuterId})`}
         />
         {/* Deep Obsidian Shield Core */}
         <path
           d="M32 7.5L53 19.6V44.4L32 56.5L11 44.4V19.6L32 7.5Z"
-          fill="url(#amxHexInner)"
+          fill={`url(#${hexInnerId})`}
         />
         {/* Mobility Steering Ring */}
         <circle cx="32" cy="32" r="14.5" stroke="#3B82F6" strokeWidth="3.4" />
         {/* Brushed Titanium Spoke */}
         <path
           d="M18.5 31.5H45.5L38.5 36H25.5L18.5 31.5Z"
-          fill="url(#amxSteel)"
+          fill={`url(#${steelId})`}
         />
         {/* Precision Ratchet Wrench Center */}
-        <circle cx="32" cy="31.5" r="4.6" fill="url(#amxSteel)" />
+        <circle cx="32" cy="31.5" r="4.6" fill={`url(#${steelId})`} />
         <circle cx="32" cy="31.5" r="2" fill="#2563EB" />
         <rect
           x="29.4"
@@ -89,7 +94,7 @@ export function BrandMark({ size = 'md', className = '' }) {
           width="5.2"
           height="14.5"
           rx="2.4"
-          fill="url(#amxSteel)"
+          fill={`url(#${steelId})`}
         />
         <rect
           x="30.8"

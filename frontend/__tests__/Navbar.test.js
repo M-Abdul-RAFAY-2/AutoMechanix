@@ -139,4 +139,43 @@ describe('Navbar Component Role-Based Navigation', () => {
     fireEvent.click(screen.getByText('3 New Messages • AMX-5001'));
     expect(onNotificationClick).toHaveBeenCalledWith(chatAlert);
   });
+
+  it('gives every rendered BrandMark SVG unique local gradient IDs so mobile logos do not break', () => {
+    const { container } = render(
+      <Navbar
+        currentUser={null}
+        activeTab="discover"
+        setActiveTab={jest.fn()}
+        onSignIn={jest.fn()}
+      />
+    );
+
+    const gradients = Array.from(container.querySelectorAll('linearGradient'));
+    expect(gradients.length).toBeGreaterThanOrEqual(6);
+
+    const ids = gradients.map((g) => g.getAttribute('id'));
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const svgsWithGradients = Array.from(container.querySelectorAll('svg')).filter(
+      (svg) => svg.querySelectorAll('linearGradient').length > 0
+    );
+    expect(svgsWithGradients.length).toBeGreaterThanOrEqual(2);
+
+    svgsWithGradients.forEach((svg) => {
+      const localIds = new Set(
+        Array.from(svg.querySelectorAll('linearGradient')).map((g) =>
+          g.getAttribute('id')
+        )
+      );
+      const urlFills = Array.from(svg.querySelectorAll('path, circle, rect'))
+        .map((el) => el.getAttribute('fill'))
+        .filter((fill) => fill && fill.startsWith('url(#'))
+        .map((fill) => fill.slice(5, -1));
+      expect(urlFills.length).toBeGreaterThan(0);
+      urlFills.forEach((refId) => {
+        expect(localIds.has(refId)).toBe(true);
+      });
+    });
+  });
 });
