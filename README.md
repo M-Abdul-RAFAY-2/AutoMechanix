@@ -191,9 +191,6 @@ mechanic workshop management system/
 │   ├── Dockerfile                 # Backend container build
 │   ├── package.json
 │   └── server.js                  # Node HTTP + Socket.IO server entry point
-├── docs/
-│   ├── MANUAL_TEST_PLAN.md        # Structured manual system & exploratory test cases
-│   └── USABILITY_TESTING_PROTOCOL.md # Ethical consent, think-aloud tasks & SUS template
 ├── frontend/
 │   ├── __tests__/                 # Jest + React Testing Library component & flow tests
 │   ├── components/                # UI portals, modals, Navbar, LocalityMap, BookingChatDrawer, socketClient & apiClient
