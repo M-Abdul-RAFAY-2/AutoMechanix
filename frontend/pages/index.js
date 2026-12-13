@@ -80,6 +80,9 @@ export default function HomePage() {
   const [customerBookings, setCustomerBookings] = useState([]);
   const [customerRentals, setCustomerRentals] = useState([]);
   const [ownerAlerts, setOwnerAlerts] = useState([]);
+  const [unreadChatByBooking, setUnreadChatByBooking] = useState({});
+  const [openChatRequest, setOpenChatRequest] = useState(null);
+  const activeChatBookingIdRef = useRef('');
 
   // Spatial & Cross-tab filters
   const [userLocation, setUserLocation] = useState(null);
@@ -241,6 +244,63 @@ export default function HomePage() {
     const handleLiveCatalogSync = () => {
       loadMarketplaceDataRef.current?.();
     };
+    const handleIncomingChatNotification = (msg) => {
+      if (!msg || !msg.bookingId) return;
+      const bKey = String(msg.bookingId);
+      const isOwnerRole = currentUser.role === 'business_owner';
+      if (isOwnerRole) {
+        if (msg.senderRole !== 'customer') return;
+        if (msg.workshopId && String(msg.workshopId) !== String(currentUser._id)) return;
+      } else {
+        if (msg.senderRole !== 'business_owner') return;
+        if (msg.customerId && String(msg.customerId) !== String(currentUser._id)) return;
+      }
+
+      if (activeChatBookingIdRef.current === bKey) {
+        if (typeof window !== 'undefined') {
+          try {
+            const storageKey = `automechanix_chat_read_${currentUser._id}`;
+            const raw = window.localStorage.getItem(storageKey);
+            const map = raw ? JSON.parse(raw) : {};
+            map[bKey] = new Date().toISOString();
+            window.localStorage.setItem(storageKey, JSON.stringify(map));
+          } catch {
+            // Ignore localStorage error
+          }
+        }
+        return;
+      }
+
+      setUnreadChatByBooking((prev) => {
+        const existing = prev[bKey] || {
+          count: 0,
+          bookingId: bKey,
+          bookingCode: msg.bookingCode || '',
+          senderName: msg.senderName || (isOwnerRole ? 'Customer' : 'Workshop Hub'),
+          lastText: '',
+          lastTimestamp: '',
+          seenIds: {},
+        };
+        if (msg.id && existing.seenIds?.[msg.id]) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [bKey]: {
+            ...existing,
+            count: existing.count + 1,
+            bookingCode: msg.bookingCode || existing.bookingCode,
+            senderName: msg.senderName || existing.senderName,
+            lastText: msg.text || existing.lastText,
+            lastTimestamp: msg.timestamp || new Date().toISOString(),
+            seenIds: {
+              ...(existing.seenIds || {}),
+              ...(msg.id ? { [msg.id]: true } : {}),
+            },
+          },
+        };
+      });
+    };
 
     setIsSocketConnected(Boolean(socket.connected));
     socket.on('connect', handleConnect);
@@ -248,6 +308,7 @@ export default function HomePage() {
     socket.on('workshop:created', handleLiveCatalogSync);
     socket.on('workshop:updated', handleLiveCatalogSync);
     socket.on('service:updated', handleLiveCatalogSync);
+    socket.on('booking:message', handleIncomingChatNotification);
 
     return () => {
       socket.off('connect', handleConnect);
@@ -255,8 +316,133 @@ export default function HomePage() {
       socket.off('workshop:created', handleLiveCatalogSync);
       socket.off('workshop:updated', handleLiveCatalogSync);
       socket.off('service:updated', handleLiveCatalogSync);
+      socket.off('booking:message', handleIncomingChatNotification);
     };
   }, [currentUser?._id, currentUser?.role]);
+
+  // Hydrate unread chat counters from persisted booking messages
+  useEffect(() => {
+    if (!currentUser?._id || !Array.isArray(customerBookings) || customerBookings.length === 0) {
+      return;
+    }
+    const isOwnerRole = currentUser.role === 'business_owner';
+    const expectedSenderRole = isOwnerRole ? 'customer' : 'business_owner';
+
+    let readMap = {};
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(`automechanix_chat_read_${currentUser._id}`);
+        if (raw) readMap = JSON.parse(raw) || {};
+      } catch {
+        readMap = {};
+      }
+    }
+
+    setUnreadChatByBooking((prev) => {
+      let changed = false;
+      const next = { ...prev };
+
+      customerBookings.forEach((b) => {
+        const bKey = String(b._id || '');
+        if (!bKey || activeChatBookingIdRef.current === bKey) return;
+        const msgs = Array.isArray(b.messages) ? b.messages : [];
+        if (msgs.length === 0) return;
+
+        const lastReadIso = readMap[bKey] || '';
+        const lastReadMs = lastReadIso ? new Date(lastReadIso).getTime() : 0;
+
+        const unreadMsgs = msgs.filter((m) => {
+          if (!m || m.senderRole !== expectedSenderRole) return false;
+          if (!lastReadMs) return true;
+          const mMs = m.timestamp ? new Date(m.timestamp).getTime() : 0;
+          return mMs > lastReadMs;
+        });
+
+        if (unreadMsgs.length === 0) return;
+
+        const existing = next[bKey] || {
+          count: 0,
+          bookingId: bKey,
+          bookingCode: b.bookingCode || '',
+          senderName: '',
+          lastText: '',
+          lastTimestamp: '',
+          seenIds: {},
+        };
+
+        const seenIds = { ...(existing.seenIds || {}) };
+        let added = 0;
+        let latest = null;
+        unreadMsgs.forEach((m) => {
+          if (m.id && !seenIds[m.id]) {
+            seenIds[m.id] = true;
+            added += 1;
+          }
+          latest = m;
+        });
+
+        if (added > 0) {
+          changed = true;
+          next[bKey] = {
+            ...existing,
+            count: existing.count + added,
+            bookingCode: b.bookingCode || existing.bookingCode,
+            senderName:
+              latest?.senderName ||
+              existing.senderName ||
+              (isOwnerRole ? b.customerName : b.workshopName),
+            lastText: latest?.text || existing.lastText,
+            lastTimestamp: latest?.timestamp || existing.lastTimestamp,
+            seenIds,
+          };
+        }
+      });
+
+      return changed ? next : prev;
+    });
+  }, [currentUser?._id, currentUser?.role, customerBookings]);
+
+  const markBookingChatRead = useCallback(
+    (bookingId) => {
+      if (!bookingId) return;
+      const bKey = String(bookingId);
+      activeChatBookingIdRef.current = bKey;
+      if (typeof window !== 'undefined' && currentUser?._id) {
+        try {
+          const storageKey = `automechanix_chat_read_${currentUser._id}`;
+          const raw = window.localStorage.getItem(storageKey);
+          const map = raw ? JSON.parse(raw) : {};
+          map[bKey] = new Date().toISOString();
+          window.localStorage.setItem(storageKey, JSON.stringify(map));
+        } catch {
+          // Ignore localStorage error
+        }
+      }
+      setUnreadChatByBooking((prev) => {
+        if (!prev[bKey]) return prev;
+        const next = { ...prev };
+        delete next[bKey];
+        return next;
+      });
+    },
+    [currentUser?._id]
+  );
+
+  const handleChatClosed = useCallback(() => {
+    const prevId = activeChatBookingIdRef.current;
+    activeChatBookingIdRef.current = '';
+    if (prevId && typeof window !== 'undefined' && currentUser?._id) {
+      try {
+        const storageKey = `automechanix_chat_read_${currentUser._id}`;
+        const raw = window.localStorage.getItem(storageKey);
+        const map = raw ? JSON.parse(raw) : {};
+        map[prevId] = new Date().toISOString();
+        window.localStorage.setItem(storageKey, JSON.stringify(map));
+      } catch {
+        // Ignore localStorage error
+      }
+    }
+  }, [currentUser?._id]);
 
   // Resilient fallback sync on tab focus or when WebSocket is disconnected
   useEffect(() => {
@@ -438,6 +624,9 @@ export default function HomePage() {
     setRentalWorkshopFilter('all');
     setUserLocation(null);
     setUserLocationAddress('');
+    setUnreadChatByBooking({});
+    setOpenChatRequest(null);
+    activeChatBookingIdRef.current = '';
     setCurrentUser(user);
     setCustomerTab('discover');
     setOwnerTab('overview');
@@ -459,6 +648,9 @@ export default function HomePage() {
     setRentalWorkshopFilter('all');
     setUserLocation(null);
     setUserLocationAddress('');
+    setUnreadChatByBooking({});
+    setOpenChatRequest(null);
+    activeChatBookingIdRef.current = '';
     setCurrentUser(null);
     setOwnerAlerts([]);
   };
@@ -609,12 +801,41 @@ export default function HomePage() {
     return results;
   }, [currentUser, isOwner, vehicles, workshops, allCatalogItems, customerBookings, customerRentals]);
 
-  // Build Live Notifications for Sticky Header Bell
+  // Build Live Notifications for Sticky Header Bell (including unread chat queries)
+  const unreadChatCounts = useMemo(() => {
+    const countsMap = {};
+    Object.entries(unreadChatByBooking).forEach(([bId, info]) => {
+      if (info?.count > 0) countsMap[bId] = info.count;
+    });
+    return countsMap;
+  }, [unreadChatByBooking]);
+
   const notifications = useMemo(() => {
     if (!currentUser) return [];
-    if (isOwner) return ownerAlerts;
 
-    const list = [];
+    const chatAlerts = Object.values(unreadChatByBooking)
+      .filter((entry) => entry && entry.count > 0)
+      .sort((a, b) =>
+        String(b.lastTimestamp || '').localeCompare(String(a.lastTimestamp || ''))
+      )
+      .map((entry) => ({
+        id: `chat-${entry.bookingId}`,
+        type: 'chat',
+        severity: 'critical',
+        bookingId: entry.bookingId,
+        unreadCount: entry.count,
+        title: `${entry.count} New ${entry.count === 1 ? 'Message' : 'Messages'} • ${
+          entry.bookingCode || 'Work Order'
+        }`,
+        detail: `${entry.senderName}: "${entry.lastText}"`,
+        actionTab: isOwner ? 'bookings' : 'my-bookings',
+      }));
+
+    if (isOwner) {
+      return [...chatAlerts, ...ownerAlerts];
+    }
+
+    const list = [...chatAlerts];
     customerBookings
       .filter((b) => b.additionalWorkEstimate?.status === 'pending_approval')
       .forEach((b) => {
@@ -653,7 +874,14 @@ export default function HomePage() {
         });
       });
     return list;
-  }, [currentUser, isOwner, ownerAlerts, customerBookings, customerRentals]);
+  }, [
+    currentUser,
+    isOwner,
+    unreadChatByBooking,
+    ownerAlerts,
+    customerBookings,
+    customerRentals,
+  ]);
 
   const ownerWorkshop = useMemo(() => {
     if (!currentUser) return null;
@@ -771,6 +999,9 @@ export default function HomePage() {
           } else {
             setCustomerTab(n.actionTab || 'my-bookings');
           }
+          if (n.type === 'chat' && n.bookingId) {
+            setOpenChatRequest({ bookingId: n.bookingId, ts: Date.now() });
+          }
         }}
       />
 
@@ -784,6 +1015,10 @@ export default function HomePage() {
               activeTab={ownerTab}
               setActiveTab={setOwnerTab}
               isSocketConnected={isSocketConnected}
+              unreadChatCounts={unreadChatCounts}
+              onChatOpen={markBookingChatRead}
+              onChatClose={handleChatClosed}
+              openChatRequest={openChatRequest}
               onCatalogOrProfileChanged={loadMarketplaceData}
               onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
               onOpenInvoice={(type, record) =>
@@ -799,6 +1034,10 @@ export default function HomePage() {
               activeTab={customerTab}
               setActiveTab={setCustomerTab}
               isSocketConnected={isSocketConnected}
+              unreadChatCounts={unreadChatCounts}
+              onChatOpen={markBookingChatRead}
+              onChatClose={handleChatClosed}
+              openChatRequest={openChatRequest}
               workshops={workshops}
               vehicles={vehicles}
               allCatalogItems={allCatalogItems}

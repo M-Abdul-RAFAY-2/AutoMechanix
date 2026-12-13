@@ -87,4 +87,46 @@ describe('Navbar Component Role-Based Navigation', () => {
     fireEvent.click(screen.getByText('Rental Fleet'));
     expect(setActiveTab).toHaveBeenCalledWith('fleet');
   });
+
+  it('displays red bell badge incremented by unread chat count and triggers chat navigation on click', () => {
+    const onNotificationClick = jest.fn();
+    const customerUser = {
+      _id: 'cust-1',
+      name: 'Alex Mercer',
+      email: 'alex.mercer@customer.io',
+      role: 'customer',
+    };
+    const chatAlert = {
+      id: 'chat-bk-500',
+      type: 'chat',
+      severity: 'critical',
+      bookingId: 'bk-500',
+      unreadCount: 3,
+      title: '3 New Messages • AMX-5001',
+      detail: 'Apex Precision Auto: "Your brakes are ready for pickup"',
+      actionTab: 'my-bookings',
+    };
+
+    render(
+      <Navbar
+        currentUser={customerUser}
+        activeTab="discover"
+        setActiveTab={jest.fn()}
+        onSignOut={jest.fn()}
+        isSocketConnected={true}
+        notifications={[chatAlert]}
+        onNotificationClick={onNotificationClick}
+      />
+    );
+
+    const bellBadge = screen.getByTestId('bell-notification-badge');
+    expect(bellBadge).toHaveTextContent('3');
+    expect(bellBadge.className).toMatch(/bg-rose-600/);
+
+    fireEvent.click(screen.getByRole('button', { name: /open notifications/i }));
+    expect(screen.getByText('3 New Messages • AMX-5001')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('3 New Messages • AMX-5001'));
+    expect(onNotificationClick).toHaveBeenCalledWith(chatAlert);
+  });
 });

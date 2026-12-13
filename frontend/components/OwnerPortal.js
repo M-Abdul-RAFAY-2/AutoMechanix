@@ -115,6 +115,10 @@ export default function OwnerPortal({
   triggerNewVehicle,
   externalSearchHint,
   isSocketConnected = false,
+  unreadChatCounts = null,
+  onChatOpen = null,
+  onChatClose = null,
+  openChatRequest = null,
 }) {
   const workshopId = activeWorkshop?._id;
 
@@ -309,8 +313,19 @@ export default function OwnerPortal({
     if (bannerChatBookingId === bKey) {
       setBannerChatBookingId('');
     }
+    if (onChatOpen) onChatOpen(bKey);
     setChatBooking(bookingObj);
   };
+
+  useEffect(() => {
+    if (!openChatRequest?.bookingId) return;
+    const target = bookingsRef.current.find(
+      (b) => String(b._id) === String(openChatRequest.bookingId)
+    );
+    if (target) {
+      openChatForBooking(target);
+    }
+  }, [openChatRequest]);
 
   // Fetch all owner operational data
   const fetchAllOwnerData = useCallback(async () => {
@@ -1764,19 +1779,30 @@ export default function OwnerPortal({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openChatForBooking(booking)}
-                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Live Chat</span>
-                          {unreadByBooking[String(booking._id)] > 0 && (
-                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
-                              {unreadByBooking[String(booking._id)]}
-                            </span>
-                          )}
-                        </button>
+                        {(() => {
+                          const chatUnread =
+                            (unreadChatCounts
+                              ? unreadChatCounts[String(booking._id)]
+                              : unreadByBooking[String(booking._id)]) || 0;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => openChatForBooking(booking)}
+                              className="relative px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Live Chat</span>
+                              {chatUnread > 0 && (
+                                <span
+                                  data-testid={`chat-unread-badge-${booking._id}`}
+                                  className="absolute -top-2 -right-2 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white shadow-sm"
+                                >
+                                  {chatUnread > 99 ? '99+' : chatUnread}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => openDviModal(booking)}
@@ -3941,7 +3967,10 @@ export default function OwnerPortal({
       )}
       <BookingChatDrawer
         isOpen={Boolean(chatBooking)}
-        onClose={() => setChatBooking(null)}
+        onClose={() => {
+          setChatBooking(null);
+          if (onChatClose) onChatClose();
+        }}
         booking={chatBooking}
         currentUser={{
           _id: workshopId,

@@ -87,6 +87,10 @@ export default function CustomerPortal({
   onUserUpdated,
   externalSearchHint,
   isSocketConnected = false,
+  unreadChatCounts = null,
+  onChatOpen = null,
+  onChatClose = null,
+  openChatRequest = null,
 }) {
   // Discover / Hub Map search & filter state
   const [hubSearch, setHubSearch] = useState('');
@@ -206,8 +210,19 @@ export default function CustomerPortal({
     if (bannerChatBookingId === bKey) {
       setBannerChatBookingId('');
     }
+    if (onChatOpen) onChatOpen(bKey);
     setChatBooking(bookingObj);
   };
+
+  useEffect(() => {
+    if (!openChatRequest?.bookingId) return;
+    const target = customerBookingsRef.current.find(
+      (b) => String(b._id) === String(openChatRequest.bookingId)
+    );
+    if (target) {
+      openChatForBooking(target);
+    }
+  }, [openChatRequest]);
 
   // Subscribe to real-time Socket.IO events for the Customer Portal
   useEffect(() => {
@@ -2138,19 +2153,30 @@ export default function CustomerPortal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openChatForBooking(b)}
-                              className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5" />
-                              <span>Live Chat</span>
-                              {unreadByBooking[String(b._id)] > 0 && (
-                                <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
-                                  {unreadByBooking[String(b._id)]}
-                                </span>
-                              )}
-                            </button>
+                            {(() => {
+                              const chatUnread =
+                                (unreadChatCounts
+                                  ? unreadChatCounts[String(b._id)]
+                                  : unreadByBooking[String(b._id)]) || 0;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => openChatForBooking(b)}
+                                  className="relative px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" />
+                                  <span>Live Chat</span>
+                                  {chatUnread > 0 && (
+                                    <span
+                                      data-testid={`chat-unread-badge-${b._id}`}
+                                      className="absolute -top-2 -right-2 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white shadow-sm"
+                                    >
+                                      {chatUnread > 99 ? '99+' : chatUnread}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               onClick={() => onOpenInvoice('repair', b)}
@@ -2565,7 +2591,10 @@ export default function CustomerPortal({
 
       <BookingChatDrawer
         isOpen={Boolean(chatBooking)}
-        onClose={() => setChatBooking(null)}
+        onClose={() => {
+          setChatBooking(null);
+          if (onChatClose) onChatClose();
+        }}
         booking={chatBooking}
         currentUser={currentUser}
         isSocketConnected={isSocketConnected}

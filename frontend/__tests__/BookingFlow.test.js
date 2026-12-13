@@ -234,4 +234,99 @@ describe('Booking & Estimate Approval UI Flows', () => {
       expect(onDataChanged).toHaveBeenCalled();
     });
   });
+
+  it('renders red floating unread counter on Live Chat button and clears it when opened', () => {
+    const onChatOpen = jest.fn();
+    const bookingWithChat = {
+      _id: 'bk-500',
+      bookingCode: 'AMX-5001',
+      customer: 'cust-201',
+      customerName: 'Alex Mercer',
+      workshop: 'w-101',
+      workshopName: 'Apex Precision Auto & Fleet Hub',
+      scheduledDate: '2026-12-10',
+      timeSlot: '10:30 AM',
+      bayAssigned: 'Bay 2',
+      status: 'in_progress',
+      totalPrice: 89.99,
+      vehicleDetails: {
+        year: 2023,
+        make: 'Honda',
+        model: 'Civic Touring',
+        licensePlate: 'NY-KXZ-4821',
+      },
+      items: [],
+    };
+
+    const { rerender } = render(
+      <CustomerPortal
+        currentUser={mockUser}
+        activeTab="my-bookings"
+        setActiveTab={jest.fn()}
+        workshops={[mockWorkshop]}
+        vehicles={[]}
+        allCatalogItems={mockWorkshop.catalog}
+        customerBookings={[bookingWithChat]}
+        customerRentals={[]}
+        userLocation={{ lat: 40.742, lng: -73.988 }}
+        setUserLocation={jest.fn()}
+        radiusKm={0}
+        setRadiusKm={jest.fn()}
+        selectedWorkshopId="w-101"
+        setSelectedWorkshopId={jest.fn()}
+        catalogWorkshopFilter="all"
+        setCatalogWorkshopFilter={jest.fn()}
+        rentalWorkshopFilter="all"
+        setRentalWorkshopFilter={jest.fn()}
+        onOpenRepairBooking={jest.fn()}
+        onOpenRentalBooking={jest.fn()}
+        onOpenInvoice={jest.fn()}
+        onOpenReview={jest.fn()}
+        onDataChanged={jest.fn()}
+        onUserUpdated={jest.fn()}
+        unreadChatCounts={{ 'bk-500': 4 }}
+        onChatOpen={onChatOpen}
+      />
+    );
+
+    const badge = screen.getByTestId('chat-unread-badge-bk-500');
+    expect(badge).toHaveTextContent('4');
+    expect(badge.className).toMatch(/bg-rose-600/);
+
+    fireEvent.click(screen.getByRole('button', { name: /live chat/i }));
+    expect(onChatOpen).toHaveBeenCalledWith('bk-500');
+
+    rerender(
+      <CustomerPortal
+        currentUser={mockUser}
+        activeTab="my-bookings"
+        setActiveTab={jest.fn()}
+        workshops={[mockWorkshop]}
+        vehicles={[]}
+        allCatalogItems={mockWorkshop.catalog}
+        customerBookings={[bookingWithChat]}
+        customerRentals={[]}
+        userLocation={{ lat: 40.742, lng: -73.988 }}
+        setUserLocation={jest.fn()}
+        radiusKm={0}
+        setRadiusKm={jest.fn()}
+        selectedWorkshopId="w-101"
+        setSelectedWorkshopId={jest.fn()}
+        catalogWorkshopFilter="all"
+        setCatalogWorkshopFilter={jest.fn()}
+        rentalWorkshopFilter="all"
+        setRentalWorkshopFilter={jest.fn()}
+        onOpenRepairBooking={jest.fn()}
+        onOpenRentalBooking={jest.fn()}
+        onOpenInvoice={jest.fn()}
+        onOpenReview={jest.fn()}
+        onDataChanged={jest.fn()}
+        onUserUpdated={jest.fn()}
+        unreadChatCounts={{}}
+        onChatOpen={onChatOpen}
+      />
+    );
+
+    expect(screen.queryByTestId('chat-unread-badge-bk-500')).not.toBeInTheDocument();
+  });
 });

@@ -23,6 +23,7 @@ import {
   Compass,
   ArrowUpRight,
   LogIn,
+  MessageSquare,
 } from 'lucide-react';
 
 export default function Navbar({
@@ -167,6 +168,11 @@ export default function Navbar({
 
   const activeNavItem =
     navItems.find((item) => item.id === activeTab) || navItems[0];
+
+  const totalNotifBadgeCount = notifications.reduce(
+    (sum, n) => sum + (n.type === 'chat' && n.unreadCount ? Number(n.unreadCount) : 1),
+    0
+  );
 
   const matchedSearchResults = searchQuery.trim()
     ? globalSearchItems
@@ -490,9 +496,12 @@ export default function Navbar({
                 aria-label="Open notifications"
               >
                 <Bell className="w-4 h-4" />
-                {notifications.length > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-                    {notifications.length > 9 ? '9+' : notifications.length}
+                {totalNotifBadgeCount > 0 && (
+                  <span
+                    data-testid="bell-notification-badge"
+                    className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white shadow-sm"
+                  >
+                    {totalNotifBadgeCount > 99 ? '99+' : totalNotifBadgeCount}
                   </span>
                 )}
               </button>
@@ -501,7 +510,7 @@ export default function Navbar({
                 <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl border border-slate-200 shadow-floating overflow-hidden z-50">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
                     <span className="text-xs font-bold text-slate-900">
-                      Live Alerts &amp; Activity ({notifications.length})
+                      Live Alerts &amp; Activity ({totalNotifBadgeCount})
                     </span>
                     <button
                       type="button"
@@ -535,23 +544,32 @@ export default function Navbar({
                         >
                           <div
                             className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
-                              n.severity === 'critical'
+                              n.type === 'chat' || n.severity === 'critical'
                                 ? 'bg-rose-100 text-rose-600'
                                 : n.severity === 'warning'
                                 ? 'bg-amber-100 text-amber-600'
                                 : 'bg-blue-100 text-blue-600'
                             }`}
                           >
-                            {n.severity === 'critical' || n.severity === 'warning' ? (
+                            {n.type === 'chat' ? (
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            ) : n.severity === 'critical' || n.severity === 'warning' ? (
                               <AlertTriangle className="w-3.5 h-3.5" />
                             ) : (
                               <Info className="w-3.5 h-3.5" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-slate-900 truncate">
-                              {n.title}
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-slate-900 truncate">
+                                {n.title}
+                              </p>
+                              {n.type === 'chat' && n.unreadCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold shrink-0">
+                                  {n.unreadCount}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
                               {n.detail}
                             </p>
