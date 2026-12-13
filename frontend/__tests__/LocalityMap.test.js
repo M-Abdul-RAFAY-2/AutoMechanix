@@ -284,7 +284,12 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
       />
     );
 
-    expect(screen.getByText(/31\.4805°, 74\.3239°/)).toBeInTheDocument();
+    const mapRoot = screen.getByTestId('locality-map-root');
+    expect(mapRoot).toHaveAttribute('data-center-lat', '31.4805');
+    expect(mapRoot).toHaveAttribute('data-center-lng', '74.3239');
+    expect(screen.queryByText(/31\.4805°, 74\.3239°/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Zoom \d+x/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('map-resolved-address')).not.toBeInTheDocument();
 
     // Refreshing workshops list keeps map centered on user's location
     rerender(
@@ -295,7 +300,8 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
         onUpdateUserLocation={onUpdateUserLocation}
       />
     );
-    expect(screen.getByText(/31\.4805°, 74\.3239°/)).toBeInTheDocument();
+    expect(mapRoot).toHaveAttribute('data-center-lat', '31.4805');
+    expect(mapRoot).toHaveAttribute('data-center-lng', '74.3239');
 
     // Clicking My Location when both browser geolocation and IP lookup fail must NOT jump to NYC
     fireEvent.click(screen.getByRole('button', { name: /my location/i }));
@@ -306,7 +312,8 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
       ).toBeInTheDocument();
     });
     expect(onUpdateUserLocation).not.toHaveBeenCalled();
-    expect(screen.getByText(/31\.4805°, 74\.3239°/)).toBeInTheDocument();
+    expect(mapRoot).toHaveAttribute('data-center-lat', '31.4805');
+    expect(mapRoot).toHaveAttribute('data-center-lng', '74.3239');
 
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,

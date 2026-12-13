@@ -52,8 +52,10 @@
   }
 }
 
+.font-mono,
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 0;
 }
 
 ::-webkit-scrollbar {

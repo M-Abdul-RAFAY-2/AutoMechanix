@@ -17,7 +17,8 @@ describe('Navbar Component Role-Based Navigation', () => {
     expect(screen.getAllByText('Dashboard & Hubs').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Rent a Vehicle').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Repair & Parts').length).toBeGreaterThan(0);
-    expect(screen.getByText('Guest')).toBeInTheDocument();
+    expect(screen.queryByTestId('navbar-role-badge')).not.toBeInTheDocument();
+    expect(screen.queryByText('Guest')).not.toBeInTheDocument();
     expect(screen.queryByText('OS')).not.toBeInTheDocument();
     expect(screen.queryByText(/AutoMechanix OS/i)).not.toBeInTheDocument();
 
@@ -49,10 +50,8 @@ describe('Navbar Component Role-Based Navigation', () => {
       />
     );
 
-    const roleBadge = screen.getByTestId('navbar-role-badge');
-    expect(roleBadge).toHaveTextContent('Customer');
-    expect(roleBadge.className).toContain('rounded');
-    expect(roleBadge.className).not.toContain('rounded-full');
+    expect(screen.queryByTestId('navbar-role-badge')).not.toBeInTheDocument();
+    expect(screen.queryByText('Customer')).not.toBeInTheDocument();
     expect(screen.queryByText('Sample small subtitle text')).not.toBeInTheDocument();
     expect(screen.queryByText('Live Connected')).not.toBeInTheDocument();
     expect(screen.queryByTestId('socket-status-badge')).not.toBeInTheDocument();
@@ -86,10 +85,8 @@ describe('Navbar Component Role-Based Navigation', () => {
       />
     );
 
-    const roleBadge = screen.getByTestId('navbar-role-badge');
-    expect(roleBadge).toHaveTextContent('Business Hub');
-    expect(roleBadge.className).toContain('rounded');
-    expect(roleBadge.className).not.toContain('rounded-full');
+    expect(screen.queryByTestId('navbar-role-badge')).not.toBeInTheDocument();
+    expect(screen.queryByText('Business Hub')).not.toBeInTheDocument();
     expect(screen.queryByText('Sample small subtitle text')).not.toBeInTheDocument();
     expect(screen.getAllByText('Operations Overview').length).toBeGreaterThan(0);
     expect(screen.getByText('Repair Work Orders')).toBeInTheDocument();

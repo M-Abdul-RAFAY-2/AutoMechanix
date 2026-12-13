@@ -888,7 +888,12 @@ export default function LocalityMap({
         };
 
   return (
-    <div className="relative z-0 isolate rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-card">
+    <div
+      data-testid="locality-map-root"
+      data-center-lat={center.lat.toFixed(4)}
+      data-center-lng={center.lng.toFixed(4)}
+      className="relative z-0 isolate rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-card"
+    >
       {/* Top Map Control Bar */}
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -907,20 +912,6 @@ export default function LocalityMap({
                   className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${statusBadge.className}`}
                 >
                   {statusBadge.label}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
-              <span className="font-mono">
-                {center.lat.toFixed(4)}°, {center.lng.toFixed(4)}° • Zoom {zoom}x
-              </span>
-              {resolvedAddress && (
-                <span
-                  data-testid="map-resolved-address"
-                  className="text-slate-600 font-medium truncate max-w-[260px]"
-                  title={resolvedAddress}
-                >
-                  • {resolvedAddress}
                 </span>
               )}
             </div>

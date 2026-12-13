@@ -382,12 +382,6 @@ export default function Navbar({
                 <h2 className="font-display font-bold text-sm sm:text-base text-slate-950 truncate">
                   {pageTitle || activeNavItem?.label || 'AutoMechanix'}
                 </h2>
-                <span
-                  data-testid="navbar-role-badge"
-                  className="hidden xl:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200/80"
-                >
-                  {isGuest ? 'Guest' : isOwner ? 'Business Hub' : 'Customer'}
-                </span>
               </div>
             </div>
           </div>
