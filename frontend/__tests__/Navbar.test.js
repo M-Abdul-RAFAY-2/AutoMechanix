@@ -44,11 +44,16 @@ describe('Navbar Component Role-Based Navigation', () => {
         setActiveTab={setActiveTab}
         onSignOut={jest.fn()}
         isSocketConnected={true}
+        pageSubtitle="Sample small subtitle text"
         counts={{ fleet: 5, catalog: 10, myActivity: 2, garage: 1 }}
       />
     );
 
-    expect(screen.getByText('Customer')).toBeInTheDocument();
+    const roleBadge = screen.getByTestId('navbar-role-badge');
+    expect(roleBadge).toHaveTextContent('Customer');
+    expect(roleBadge.className).toContain('rounded');
+    expect(roleBadge.className).not.toContain('rounded-full');
+    expect(screen.queryByText('Sample small subtitle text')).not.toBeInTheDocument();
     expect(screen.queryByText('Live Connected')).not.toBeInTheDocument();
     expect(screen.queryByTestId('socket-status-badge')).not.toBeInTheDocument();
     expect(screen.getByText('My Rentals & Repairs')).toBeInTheDocument();
@@ -76,11 +81,16 @@ describe('Navbar Component Role-Based Navigation', () => {
         setActiveTab={setActiveTab}
         onSignOut={jest.fn()}
         isSocketConnected={true}
+        pageSubtitle="Sample small subtitle text"
         counts={{ bookings: 4, fleet: 3, rentals: 2, catalog: 7, lowStock: 1 }}
       />
     );
 
-    expect(screen.getByText('Business Hub')).toBeInTheDocument();
+    const roleBadge = screen.getByTestId('navbar-role-badge');
+    expect(roleBadge).toHaveTextContent('Business Hub');
+    expect(roleBadge.className).toContain('rounded');
+    expect(roleBadge.className).not.toContain('rounded-full');
+    expect(screen.queryByText('Sample small subtitle text')).not.toBeInTheDocument();
     expect(screen.getAllByText('Operations Overview').length).toBeGreaterThan(0);
     expect(screen.getByText('Repair Work Orders')).toBeInTheDocument();
     expect(screen.getByText('Rental Fleet')).toBeInTheDocument();

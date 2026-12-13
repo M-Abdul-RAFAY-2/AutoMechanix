@@ -871,10 +871,7 @@ export default function LocalityMap({
 
   const statusBadge =
     mapProvider === 'google'
-      ? {
-          label: 'Google Maps Live',
-          className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        }
+      ? null
       : mapProvider === 'loading'
       ? {
           label: 'Loading Map...',
@@ -905,11 +902,13 @@ export default function LocalityMap({
                   ? 'Click Map to Set Hub Coordinates'
                   : 'Interactive Mobility & Repair Hub Map'}
               </span>
-              <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${statusBadge.className}`}
-              >
-                {statusBadge.label}
-              </span>
+              {statusBadge && (
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${statusBadge.className}`}
+                >
+                  {statusBadge.label}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
               <span className="font-mono">

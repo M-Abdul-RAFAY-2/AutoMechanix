@@ -160,11 +160,11 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Google Maps Live')).toBeInTheDocument();
+      expect(mock.googleMaps.Map).toHaveBeenCalledTimes(1);
     });
 
+    expect(screen.queryByText('Google Maps Live')).not.toBeInTheDocument();
     expect(screen.getByTestId('google-map-canvas')).toBeInTheDocument();
-    expect(mock.googleMaps.Map).toHaveBeenCalledTimes(1);
 
     // 2 workshop markers + 1 user location marker
     expect(mock.markerInstances).toHaveLength(3);
@@ -213,8 +213,9 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Google Maps Live')).toBeInTheDocument();
+      expect(mock.googleMaps.Map).toHaveBeenCalledTimes(1);
     });
+    expect(screen.queryByText('Google Maps Live')).not.toBeInTheDocument();
 
     const pickerMarker = mock.markerInstances.find(
       (m) => m.options.title === 'Selected Hub Coordinates'
@@ -245,8 +246,9 @@ describe('LocalityMap Google Maps & Fallback Integration', () => {
     render(<LocalityMap workshops={SAMPLE_WORKSHOPS} />);
 
     await waitFor(() => {
-      expect(screen.getByText('Google Maps Live')).toBeInTheDocument();
+      expect(mock.googleMaps.Map).toHaveBeenCalledTimes(1);
     });
+    expect(screen.queryByText('Google Maps Live')).not.toBeInTheDocument();
 
     act(() => {
       window.gm_authFailure();

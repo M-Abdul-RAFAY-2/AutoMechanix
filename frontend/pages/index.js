@@ -17,50 +17,39 @@ import {
 const CUSTOMER_TAB_META = {
   discover: {
     title: 'Dashboard & Hub Discovery',
-    subtitle: 'Locate verified rental fleets and certified repair bays nearby',
   },
   rentals: {
     title: 'Rent a Vehicle',
-    subtitle: 'Compare daily & weekly rates across inspected sedans, SUVs, EVs, trucks & vans',
   },
   catalog: {
     title: 'Repair Services & OEM Parts',
-    subtitle: 'Transparent upfront pricing for certified maintenance and genuine parts',
   },
   'my-bookings': {
     title: 'My Rentals & Repairs',
-    subtitle: 'Track live work orders, digital inspections, extensions, invoices & reviews',
   },
   garage: {
     title: 'My Garage & Driver Profile',
-    subtitle: 'Manage personal vehicles and verified license credentials',
   },
 };
 
 const OWNER_TAB_META = {
   overview: {
     title: 'Operations Overview',
-    subtitle: 'Live revenue split, service bay lift board, fleet utilization & alerts',
   },
   bookings: {
     title: 'Repair Work Orders',
-    subtitle: 'Daily schedule, bay assignment, digital vehicle inspections & estimates',
   },
   fleet: {
     title: 'Rental Fleet Management',
-    subtitle: 'Manage vehicles, pricing, mileage intervals & 1-click bay maintenance dispatch',
   },
   rentals: {
     title: 'Rental Reservations & Dispatch',
-    subtitle: 'Handle pickup check-outs, return inspections, damage logs & agreements',
   },
   inventory: {
     title: 'Parts & Services Inventory',
-    subtitle: 'Pricing catalog, low-stock alerts & instant stock restocking',
   },
   profile: {
     title: 'Hub Profile & Map Pin',
-    subtitle: 'Configure workshop details, cover imagery, amenities & coordinates',
   },
 };
 
@@ -961,11 +950,6 @@ export default function HomePage() {
         isSocketConnected={isSocketConnected}
         counts={navCounts}
         pageTitle={activeMeta.title}
-        pageSubtitle={
-          isOwner
-            ? `${ownerWorkshop.workshopName} • ${activeMeta.subtitle}`
-            : activeMeta.subtitle
-        }
         onQuickAction={
           isOwner
             ? () => {
