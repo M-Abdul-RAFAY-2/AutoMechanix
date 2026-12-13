@@ -24,5 +24,5 @@
   <rect x="29.4" y="34.5" width="5.2" height="14.5" rx="2.4" fill="url(#steelL)"/>
   <rect x="30.8" y="38.5" width="2.4" height="7" rx="1.2" fill="#2563EB"/>
   <text x="72" y="35" font-family="Outfit, 'Plus Jakarta Sans', system-ui, sans-serif" font-weight="700" font-size="25" letter-spacing="-0.6" fill="#FFFFFF">Auto<tspan fill="#60A5FA">Mechanix</tspan></text>
-  <text x="73" y="52" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-weight="600" font-size="10" letter-spacing="2" fill="#94A3B8">RENTAL &amp; REPAIR OS</text>
+  <text x="73" y="52" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-weight="600" font-size="10" letter-spacing="2" fill="#94A3B8">VEHICLE RENTAL &amp; REPAIR</text>
 </svg>

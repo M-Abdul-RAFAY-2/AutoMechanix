@@ -181,7 +181,7 @@ export default function RentalBookingModal({
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
           <div className="absolute top-3.5 left-4 z-10">
-            <BrandLogo variant="compact" theme="dark" size="sm" showBadge={false} />
+            <BrandLogo variant="compact" theme="dark" size="sm" />
           </div>
           <button
             type="button"

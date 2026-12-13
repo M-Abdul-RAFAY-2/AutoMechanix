@@ -912,7 +912,7 @@ export default function HomePage() {
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center text-xs font-medium text-slate-500">
-        Loading AutoMechanix OS...
+        Loading AutoMechanix...
       </div>
     );
   }

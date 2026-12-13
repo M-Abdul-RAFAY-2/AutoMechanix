@@ -18,6 +18,8 @@ describe('Navbar Component Role-Based Navigation', () => {
     expect(screen.getAllByText('Rent a Vehicle').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Repair & Parts').length).toBeGreaterThan(0);
     expect(screen.getByText('Guest')).toBeInTheDocument();
+    expect(screen.queryByText('OS')).not.toBeInTheDocument();
+    expect(screen.queryByText(/AutoMechanix OS/i)).not.toBeInTheDocument();
 
     const signInButtons = screen.getAllByRole('button', { name: /sign in/i });
     expect(signInButtons.length).toBeGreaterThan(0);

@@ -5,7 +5,7 @@ export default function App({ Component, pageProps }) {
   return (
     <>
       <Head>
-        <title>AutoMechanix OS | Vehicle Rental &amp; Repair Management System</title>
+        <title>AutoMechanix | Vehicle Rental &amp; Repair</title>
         <meta
           name="description"
           content="Unified Vehicle Rental & Certified Automotive Repair Management System with fleet dispatch, bay scheduling, digital vehicle inspections, parts inventory, and interactive hub discovery."

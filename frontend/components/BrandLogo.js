@@ -108,8 +108,7 @@ export default function BrandLogo({
   variant = 'full', // 'full' | 'compact' | 'mark'
   theme = 'light', // 'light' (dark text on white) | 'dark' (white text on obsidian)
   size = 'md', // 'sm' | 'md' | 'lg'
-  subtitle = 'Rental & Repair OS',
-  showBadge = true,
+  subtitle = 'Vehicle Rental & Repair',
   className = '',
 }) {
   if (variant === 'mark') {
@@ -146,17 +145,6 @@ export default function BrandLogo({
               Mechanix
             </span>
           </span>
-          {showBadge && (
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold uppercase tracking-wider ${
-                isDark
-                  ? 'bg-brand-500/20 text-brand-300 border border-brand-400/30'
-                  : 'bg-brand-50 text-brand-700 border border-brand-200'
-              }`}
-            >
-              OS
-            </span>
-          )}
         </div>
         {variant === 'full' && subtitle && (
           <span

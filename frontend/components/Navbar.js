@@ -381,7 +381,7 @@ export default function Navbar({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="font-display font-bold text-sm sm:text-base text-slate-950 truncate">
-                  {pageTitle || activeNavItem?.label || 'AutoMechanix OS'}
+                  {pageTitle || activeNavItem?.label || 'AutoMechanix'}
                 </h2>
                 <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200/80">
                   {isGuest ? 'Guest' : isOwner ? 'Business Hub' : 'Customer'}
