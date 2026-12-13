@@ -98,7 +98,7 @@ describe('Booking & Estimate Approval UI Flows', () => {
       return Promise.resolve({});
     });
 
-    render(
+    const { rerender } = render(
       <BookingModal
         isOpen={true}
         onClose={jest.fn()}
@@ -124,6 +124,21 @@ describe('Booking & Estimate Approval UI Flows', () => {
       expect(screen.getByText('AMX-9901')).toBeInTheDocument();
       expect(onBookingConfirmed).toHaveBeenCalled();
     });
+
+    // Simulate background data reload passing a new workshops array reference while modal stays open
+    rerender(
+      <BookingModal
+        isOpen={true}
+        onClose={jest.fn()}
+        workshops={[{ ...mockWorkshop }]}
+        initialWorkshopId="w-101"
+        currentUser={{ ...mockUser }}
+        onBookingConfirmed={onBookingConfirmed}
+      />
+    );
+
+    expect(screen.getByText('Repair Work Order Confirmed')).toBeInTheDocument();
+    expect(screen.getByText('AMX-9901')).toBeInTheDocument();
   });
 
   it('renders InvoiceModal line items and approves pending estimate inside CustomerPortal', async () => {

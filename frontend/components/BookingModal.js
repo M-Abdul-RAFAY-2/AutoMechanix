@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Clock,
@@ -57,9 +57,16 @@ export default function BookingModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedData, setConfirmedData] = useState(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setConfirmedData(null);
     setErrorMsg('');
     setNeedsLoanerCar(false);
@@ -102,6 +109,21 @@ export default function BookingModal({
       }
     }
   }, [isOpen, initialWorkshopId, initialServiceItem, initialVehicle, currentUser, workshops]);
+
+  useEffect(() => {
+    if (!isOpen || confirmedData || selectedWorkshopId || workshops.length === 0) return;
+    const targetWId = initialServiceItem?.workshop || initialWorkshopId || workshops[0]?._id || '';
+    if (!targetWId) return;
+    setSelectedWorkshopId(String(targetWId));
+    if (initialServiceItem?._id) {
+      setSelectedItemIds([String(initialServiceItem._id)]);
+    } else {
+      const targetW = workshops.find((w) => String(w._id) === String(targetWId));
+      if (targetW && targetW.catalog?.length > 0) {
+        setSelectedItemIds([String(targetW.catalog[0]._id)]);
+      }
+    }
+  }, [isOpen, confirmedData, selectedWorkshopId, workshops, initialWorkshopId, initialServiceItem]);
 
   useEffect(() => {
     if (!isOpen || !selectedWorkshopId || !scheduledDate) return;
