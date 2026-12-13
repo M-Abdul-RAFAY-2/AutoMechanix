@@ -796,7 +796,7 @@ export default function CustomerPortal({
                 type="text"
                 value={hubSearch}
                 onChange={(e) => setHubSearch(e.target.value)}
-                placeholder="Search hubs by name, neighborhood, city, EV specialty, or amenity..."
+                placeholder="Search hubs by name"
                 className="w-full pl-10 pr-8 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-600 text-xs text-slate-900 focus:outline-none"
               />
               {hubSearch && (
@@ -1098,7 +1098,7 @@ export default function CustomerPortal({
                   type="text"
                   value={fleetSearch}
                   onChange={(e) => setFleetSearch(e.target.value)}
-                  placeholder="Search BMW, Tesla, SUV, AWD, Apple CarPlay, SoHo..."
+                  placeholder="Search BMW, Tesla, SUV"
                   className="w-full pl-10 pr-8 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-600 text-xs text-slate-900 focus:outline-none"
                 />
                 {fleetSearch && (

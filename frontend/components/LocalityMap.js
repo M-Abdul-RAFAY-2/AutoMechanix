@@ -993,7 +993,7 @@ export default function LocalityMap({
                 setSearchQuery(e.target.value);
                 setSearchNotice('');
               }}
-              placeholder="Search address, city, or paste lat, lng (e.g. Model Town Lahore or 31.4805, 74.3239)..."
+              placeholder="Search address, city"
               className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-white border border-slate-200 focus:border-blue-600 text-xs text-slate-900 focus:outline-none"
             />
             {searchQuery && (
