@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
-  Wrench,
   User,
   Building2,
   Mail,
@@ -13,11 +12,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  ChevronDown,
-  ChevronUp,
-  ShieldCheck,
   KeyRound,
-  Sparkles,
   CreditCard,
   Navigation,
   Crosshair,
@@ -31,94 +26,13 @@ import {
   searchAddresses,
 } from './locationUtils';
 
-const PROTOTYPE_ACCOUNTS = {
-  customer: {
-    _id: '673200000000000000000201',
-    name: 'Alex Mercer',
-    email: 'alex.mercer@customer.io',
-    role: 'customer',
-    phone: '+1 (917) 555-0420',
-    driverLicense: {
-      number: 'NY-849-201-773',
-      state: 'NY',
-      expiryDate: '2029-08-15',
-      verified: true,
-    },
-    workshopProfile: {},
-    vehicleInfo: {
-      make: 'Honda',
-      model: 'Civic Touring',
-      year: 2023,
-      licensePlate: 'NY-KXZ-4821',
-    },
-    savedVehicles: [
-      {
-        _id: '673200000000000000000901',
-        make: 'Honda',
-        model: 'Civic Touring',
-        year: 2023,
-        licensePlate: 'NY-KXZ-4821',
-        vin: '2HGFE2F59PH512840',
-        color: 'Sonic Gray Pearl',
-        mileage: 14200,
-        lastServiceDate: '2026-08-14',
-      },
-    ],
-  },
-  business_owner: {
-    _id: '673200000000000000000101',
-    name: 'Marcus Vance',
-    email: 'marcus@apexauto.io',
-    role: 'business_owner',
-    phone: '+1 (212) 555-0148',
-    driverLicense: {},
-    workshopProfile: {
-      workshopName: 'Apex Precision Auto & Fleet Hub',
-      description:
-        'ASE-Certified master repair bays & executive vehicle rental hub in Midtown West. Digital multi-point inspections, courtesy loaner fleet, and rapid turnaround.',
-      specialty: 'General Repair & Executive Rentals',
-      address: "418 W 42nd St, Hell's Kitchen",
-      city: 'New York, NY',
-      openHours: '07:30 AM - 07:00 PM',
-      bayCount: 5,
-      rating: 4.9,
-      reviewCount: 144,
-      isVerified: true,
-      image: '/images/workshop-apex.jpg',
-      offersRentals: true,
-      offersRepairs: true,
-      amenities: [
-        'Courtesy Loaner Fleet',
-        'Digital DVI Reports',
-        '24/7 Key Drop',
-        'Wi-Fi Lounge',
-      ],
-      location: {
-        type: 'Point',
-        coordinates: [-73.9934, 40.7589],
-      },
-    },
-    vehicleInfo: {},
-    savedVehicles: [],
-  },
-};
-
-const HARDCODED_PASSWORD = 'password123';
-
 export default function AuthModal({ onAuthSuccess }) {
   const [selectedPortalRole, setSelectedPortalRole] = useState('customer');
   // 'login' | 'register' | 'forgot'
   const [authMode, setAuthMode] = useState('login');
 
-  const [demoAccounts, setDemoAccounts] = useState([
-    PROTOTYPE_ACCOUNTS.customer,
-    PROTOTYPE_ACCOUNTS.business_owner,
-  ]);
-  const [showDemoTray, setShowDemoTray] = useState(true);
-
-  // Pre-populated hardcoded credentials for direct prototype showcase login
-  const [email, setEmail] = useState(PROTOTYPE_ACCOUNTS.customer.email);
-  const [password, setPassword] = useState(HARDCODED_PASSWORD);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -157,14 +71,6 @@ export default function AuthModal({ onAuthSuccess }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  useEffect(() => {
-    apiRequest('/auth/demo-accounts')
-      .then((res) => {
-        if (res.accounts) setDemoAccounts(res.accounts);
-      })
-      .catch(() => {});
-  }, []);
-
   const saveSessionAndProceed = (res, explicitLocation = null) => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem('automechanix_demo_user');
@@ -194,9 +100,7 @@ export default function AuthModal({ onAuthSuccess }) {
     setErrorMsg('');
     setSuccessMsg('');
     setLocationStatusMsg('');
-    const preset = PROTOTYPE_ACCOUNTS[role] || PROTOTYPE_ACCOUNTS.customer;
-    setEmail(preset.email);
-    setPassword(HARDCODED_PASSWORD);
+    setPassword('');
     setConfirmPassword('');
   };
 
@@ -205,15 +109,8 @@ export default function AuthModal({ onAuthSuccess }) {
     setErrorMsg('');
     setSuccessMsg('');
     setLocationStatusMsg('');
+    setPassword('');
     setConfirmPassword('');
-    if (nextMode === 'register') {
-      setEmail('');
-      setPassword('');
-    } else if (nextMode === 'login') {
-      const preset = PROTOTYPE_ACCOUNTS[selectedPortalRole] || PROTOTYPE_ACCOUNTS.customer;
-      setEmail(preset.email);
-      setPassword(HARDCODED_PASSWORD);
-    }
   };
 
   const getPasswordStrength = (pw) => {
@@ -472,124 +369,38 @@ export default function AuthModal({ onAuthSuccess }) {
     }
   };
 
-  const filteredDemoAccounts = demoAccounts.filter(
-    (acc) => acc.role === selectedPortalRole
-  );
   const strength = getPasswordStrength(password);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 grid grid-cols-1 lg:grid-cols-12">
-      {/* Left Visual Brand Showcase */}
+      {/* Left Brand Panel */}
       <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 relative bg-obsidian-950 text-white flex-col justify-between p-10 overflow-hidden">
         <img
           src="/images/hero-hub.jpg"
-          alt="AutoMechanix Modern Rental Fleet and Repair Hub"
-          className="absolute inset-0 w-full h-full object-cover opacity-40 scale-105"
+          alt="AutoMechanix Workshop and Fleet"
+          className="absolute inset-0 w-full h-full object-cover opacity-35"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-obsidian-950 via-obsidian-950/80 to-obsidian-950/45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-obsidian-950 via-obsidian-950/75 to-obsidian-950/40" />
 
-        {/* Brand Header */}
-        <div className="relative z-10 flex items-center justify-between">
-          <BrandLogo
-            variant="full"
-            theme="dark"
-            size="lg"
-            subtitle="Vehicle Rental & Repair Suite"
-          />
+        <div className="relative z-10">
+          <BrandLogo variant="full" theme="dark" size="lg" />
         </div>
 
-        {/* Middle Feature Highlights */}
-        <div className="relative z-10 space-y-6 my-auto py-8">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur border border-white/15 text-xs text-blue-200 font-medium">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Unified Fleet Dispatch &amp; Workshop Platform</span>
-          </div>
-
-          <h2 className="text-3xl xl:text-4xl font-bold tracking-tight leading-tight">
-            Rent vehicles, book certified repairs, and run your fleet hub from one place.
+        <div className="relative z-10 space-y-3 max-w-md">
+          <h2 className="text-3xl font-bold tracking-tight leading-tight">
+            Rentals and certified repairs, in one place.
           </h2>
-
-          <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-            Seamless mobility for drivers and real-time operational control for automotive
-            workshops &amp; rental operators — complete with digital inspections, courtesy
-            loaners, and live bay tracking.
+          <p className="text-sm text-slate-300 leading-relaxed">
+            Book service bays, manage your garage, or reserve a vehicle.
           </p>
-
-          {/* Subtle Metallic Brand Crest Preview */}
-          <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
-            <img
-              src="/images/brand-emblem.jpg"
-              alt="AutoMechanix Signature Metallic Crest"
-              className="w-16 h-11 rounded-xl object-cover border border-white/15 shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-display font-semibold text-white">
-                Precision Mobility &amp; Service Standard
-              </div>
-              <p className="text-[11px] text-slate-300 leading-snug">
-                Verified workshops, multi-point DVI inspections, and instant fleet dispatch.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/10">
-              <div className="flex items-center gap-2 text-blue-300 text-xs font-semibold">
-                <Car className="w-4 h-4" />
-                <span>Instant Fleet Rentals</span>
-              </div>
-              <p className="text-[11px] text-slate-300 mt-1">
-                Sedans, EVs, SUVs &amp; vans with pickup/return inspections and loaner discounts.
-              </p>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/10">
-              <div className="flex items-center gap-2 text-emerald-300 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4" />
-                <span>Digital Inspections</span>
-              </div>
-              <p className="text-[11px] text-slate-300 mt-1">
-                Live lift bay scheduling, transparent estimates, and OEM parts tracking.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Stats Strip */}
-        <div className="relative z-10 pt-6 border-t border-white/15 grid grid-cols-3 gap-4 text-xs">
-          <div>
-            <div className="text-xl font-bold tabular-nums">4 Hubs</div>
-            <div className="text-slate-400 text-[11px]">NYC &amp; NJ Network</div>
-          </div>
-          <div>
-            <div className="text-xl font-bold tabular-nums">19 Bays</div>
-            <div className="text-slate-400 text-[11px]">ASE Certified Lifts</div>
-          </div>
-          <div>
-            <div className="text-xl font-bold tabular-nums">4.9 ★</div>
-            <div className="text-slate-400 text-[11px]">Verified Customer Rating</div>
-          </div>
         </div>
       </div>
 
       {/* Right Authentication Area */}
       <div className="lg:col-span-7 xl:col-span-7 flex flex-col justify-between min-h-screen bg-white">
-        {/* Top Mobile/Desktop Header */}
-        <header className="h-16 border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between bg-white/95 backdrop-blur">
-          <div className="lg:hidden">
-            <BrandLogo variant="compact" theme="light" size="sm" />
-          </div>
-
-          <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Encrypted JWT Session • Role-Isolated Portals</span>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 border border-brand-200/70 text-[11px] font-semibold">
-            {selectedPortalRole === 'business_owner'
-              ? 'Business Hub Portal'
-              : 'Customer Mobility Portal'}
-          </div>
+        {/* Compact Mobile Brand Bar */}
+        <header className="lg:hidden h-14 border-b border-slate-200/80 px-5 flex items-center bg-white">
+          <BrandLogo variant="compact" theme="light" size="sm" />
         </header>
 
         {/* Main Form Container */}
@@ -625,28 +436,28 @@ export default function AuthModal({ onAuthSuccess }) {
             </div>
 
             {/* Heading */}
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                 {authMode === 'forgot'
                   ? 'Reset your password'
                   : selectedPortalRole === 'business_owner'
                   ? authMode === 'login'
                     ? 'Business Hub Sign In'
-                    : 'Register Your Fleet & Repair Hub'
+                    : 'Register Your Hub'
                   : authMode === 'login'
-                  ? 'Welcome back'
+                  ? 'Sign in'
                   : 'Create your Customer Account'}
               </h1>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-xs text-slate-500">
                 {authMode === 'forgot'
-                  ? 'Enter your account email and choose a new password to regain instant access.'
+                  ? 'Enter your email and choose a new password.'
                   : selectedPortalRole === 'business_owner'
                   ? authMode === 'login'
-                    ? 'Sign in to manage rental fleet dispatch, service bay work orders, parts inventory, and analytics.'
-                    : 'Set up your workshop and rental fleet hub to start accepting bookings immediately.'
+                    ? 'Manage work orders, fleet, and inventory.'
+                    : 'Set up your workshop and rental hub.'
                   : authMode === 'login'
-                  ? 'Sign in to reserve rental vehicles, book certified repairs, track inspections, and manage your garage.'
-                  : 'Create an account to rent vehicles, schedule maintenance, and receive courtesy loaner discounts.'}
+                  ? 'Book repairs, rent vehicles, and track work orders.'
+                  : 'Create an account to book repairs and rentals.'}
               </p>
             </div>
 
@@ -680,11 +491,7 @@ export default function AuthModal({ onAuthSuccess }) {
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={
-                        selectedPortalRole === 'business_owner'
-                          ? 'marcus@apexauto.io'
-                          : 'alex.mercer@customer.io'
-                      }
+                      placeholder="you@example.com"
                       className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
                     />
                   </div>
@@ -1168,88 +975,13 @@ export default function AuthModal({ onAuthSuccess }) {
                 </>
               )}
             </div>
-
-            {/* Subtle, Collapsible Evaluation Credentials Drawer (Closed by Default!) */}
-            {authMode === 'login' && filteredDemoAccounts.length > 0 && (
-              <div className="pt-4 border-t border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => setShowDemoTray((prev) => !prev)}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium transition-colors"
-                >
-                  <span>Need test access? Quick-fill demo credentials</span>
-                  {showDemoTray ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400" />
-                  )}
-                </button>
-
-                {showDemoTray && (
-                  <div className="mt-2.5 space-y-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="flex items-center justify-between px-1 pb-1 text-[11px] text-slate-500">
-                      <span>Click any account for instant 1-click login</span>
-                      <span className="font-mono text-slate-600">pw: password123</span>
-                    </div>
-                    {filteredDemoAccounts.map((acc) => (
-                      <button
-                        key={acc._id}
-                        type="button"
-                        onClick={async () => {
-                          setEmail(acc.email);
-                          setPassword(HARDCODED_PASSWORD);
-                          setErrorMsg('');
-                          setLoading(true);
-                          try {
-                            const res = await apiRequest('/auth/login', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                email: acc.email,
-                                password: HARDCODED_PASSWORD,
-                                expectedRole: acc.role,
-                              }),
-                            });
-                            saveSessionAndProceed(res);
-                          } catch (err) {
-                            setErrorMsg(
-                              err.message || 'Demo login failed. Ensure backend server is running.'
-                            );
-                          } finally {
-                            setLoading(false);
-                          }
-                        }}
-                        className={`w-full px-3 py-2 rounded-lg border text-left flex items-center justify-between text-xs transition-colors ${
-                          email === acc.email
-                            ? 'bg-blue-50 border-blue-300 text-blue-900'
-                            : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
-                        }`}
-                      >
-                        <div className="truncate pr-2">
-                          <span className="font-semibold block truncate">
-                            {acc.role === 'business_owner'
-                              ? acc.workshopProfile?.workshopName || acc.name
-                              : acc.name}
-                          </span>
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {acc.email}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-medium text-blue-600 shrink-0">
-                          Instant Login →
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </main>
 
         {/* Footer */}
         <footer className="h-12 border-t border-slate-200/80 px-5 sm:px-8 flex items-center justify-between text-[11px] text-slate-400">
-          <span>© {new Date().getFullYear()} AutoMechanix OS</span>
-          <span>Vehicle Rental &amp; Repair Management</span>
+          <span>© {new Date().getFullYear()} AutoMechanix</span>
+          <span>Vehicle Rental &amp; Repair</span>
         </footer>
       </div>
     </div>

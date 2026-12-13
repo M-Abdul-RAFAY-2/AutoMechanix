@@ -198,10 +198,10 @@ export default function Navbar({
             size="md"
             subtitle={
               isGuest
-                ? 'Guest Explorer'
+                ? 'Guest Access'
                 : isOwner
-                ? 'Fleet & Repair Hub'
-                : 'Customer Mobility'
+                ? 'Workshop & Fleet'
+                : 'Customer Portal'
             }
           />
 
@@ -386,23 +386,6 @@ export default function Navbar({
                 <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200/80">
                   {isGuest ? 'Guest' : isOwner ? 'Business Hub' : 'Customer'}
                 </span>
-                {!isGuest && (
-                  <span
-                    data-testid="socket-status-badge"
-                    className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                      isSocketConnected
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-slate-100 text-slate-500 border-slate-200'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isSocketConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                      }`}
-                    />
-                    <span>{isSocketConnected ? 'Live Connected' : 'Connecting...'}</span>
-                  </span>
-                )}
               </div>
               {pageSubtitle && (
                 <p className="hidden sm:block text-[11px] text-slate-500 truncate max-w-xs xl:max-w-md">

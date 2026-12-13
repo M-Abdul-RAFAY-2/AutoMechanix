@@ -668,23 +668,15 @@ export default function CustomerPortal({
             />
             <div className="absolute inset-0 bg-gradient-to-r from-obsidian-950 via-obsidian-950/90 to-obsidian-950/35" />
 
-            <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div className="space-y-3 max-w-xl">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <BrandLogo variant="mark" size="xs" />
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-500/20 border border-brand-400/30 text-blue-200 text-[11px] font-semibold">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Welcome back, {currentUser?.name}</span>
-                  </div>
-                </div>
+            <div className="relative z-10 p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-2.5 max-w-lg">
                 <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight leading-tight">
-                  Your Vehicle Rental &amp; Certified Repair Command Center
+                  Welcome back, {currentUser?.name}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Reserve spotless daily rentals, schedule transparent ASE-certified service bays,
-                  or pair your repair with a discounted courtesy loaner car.
+                <p className="text-xs sm:text-sm text-slate-300">
+                  Book certified repairs or reserve a vehicle nearby.
                 </p>
-                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => setActiveTab('rentals')}

@@ -25,7 +25,7 @@ describe('Navbar Component Role-Based Navigation', () => {
     expect(onSignIn).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Customer navigation items, Live Connected badge, and quick action', () => {
+  it('renders Customer navigation items without technical socket badge and triggers quick action', () => {
     const setActiveTab = jest.fn();
     const customerUser = {
       _id: 'cust-1',
@@ -47,7 +47,8 @@ describe('Navbar Component Role-Based Navigation', () => {
     );
 
     expect(screen.getByText('Customer')).toBeInTheDocument();
-    expect(screen.getByText('Live Connected')).toBeInTheDocument();
+    expect(screen.queryByText('Live Connected')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('socket-status-badge')).not.toBeInTheDocument();
     expect(screen.getByText('My Rentals & Repairs')).toBeInTheDocument();
     expect(screen.getByText('My Garage & Profile')).toBeInTheDocument();
     expect(screen.queryByText('Operations Overview')).not.toBeInTheDocument();

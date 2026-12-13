@@ -14,12 +14,9 @@ describe('AuthModal Component Interactions & Validation', () => {
     apiRequest.mockResolvedValue({ accounts: [] });
   });
 
-  it('switches between Customer and Business Hub portals and submits login credentials', async () => {
+  it('renders clean sign-in without demo logins, switches portals, and submits entered credentials', async () => {
     const onAuthSuccess = jest.fn();
     apiRequest.mockImplementation((endpoint) => {
-      if (endpoint === '/auth/demo-accounts') {
-        return Promise.resolve({ accounts: [] });
-      }
       if (endpoint === '/auth/login') {
         return Promise.resolve({
           success: true,
@@ -37,9 +34,21 @@ describe('AuthModal Component Interactions & Validation', () => {
 
     render(<AuthModal onAuthSuccess={onAuthSuccess} />);
 
+    // No prefilled demo credentials, demo tray, or technical portal badges
+    const emailInput = screen.getByPlaceholderText('you@example.com');
+    const passwordInput = screen.getByPlaceholderText('Enter your password');
+    expect(emailInput).toHaveValue('');
+    expect(passwordInput).toHaveValue('');
+    expect(screen.queryByText(/quick-fill demo credentials/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/encrypted jwt session/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/customer mobility portal/i)).not.toBeInTheDocument();
+
     // Switch to Business Hub Portal
     fireEvent.click(screen.getByRole('button', { name: /business hub portal/i }));
     expect(screen.getByText('Business Hub Sign In')).toBeInTheDocument();
+
+    fireEvent.change(emailInput, { target: { value: 'marcus@apexauto.io' } });
+    fireEvent.change(passwordInput, { target: { value: 'password123' } });
 
     // Submit login form
     fireEvent.click(screen.getByRole('button', { name: /sign in to business hub/i }));

@@ -1115,22 +1115,15 @@ export default function OwnerPortal({
             />
             <div className="absolute inset-0 bg-gradient-to-r from-obsidian-950 via-obsidian-950/90 to-obsidian-950/40" />
             <div className="relative z-10 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <BrandLogo variant="mark" size="xs" />
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-semibold">
-                    <Sparkles className="w-3 h-3" />
-                    <span>Hub Online • {activeWorkshop?.openHours}</span>
-                  </div>
-                </div>
+              <div className="space-y-1.5">
                 <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight">
                   {activeWorkshop?.workshopName}
                 </h1>
                 <p className="text-xs text-slate-300 flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-blue-400" />
                   <span>
-                    {activeWorkshop?.address}, {activeWorkshop?.city} •{' '}
-                    {activeWorkshop?.bayCount} Service Bays • {fleetVehicles.length} Fleet Vehicles
+                    {activeWorkshop?.address}, {activeWorkshop?.city} • {activeWorkshop?.openHours} •{' '}
+                    {activeWorkshop?.bayCount} Bays • {fleetVehicles.length} Vehicles
                   </span>
                 </p>
               </div>
