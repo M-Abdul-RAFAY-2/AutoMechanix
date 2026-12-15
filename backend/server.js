@@ -8,6 +8,7 @@ const { initSocket } = require('./config/socket');
 const PORT = process.env.PORT || 5000;
 
 const httpServer = http.createServer(app);
+
 initSocket(httpServer);
 
 const startServer = async () => {
